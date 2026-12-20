@@ -1,0 +1,3747 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Roube um Craque 3D</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0f172a;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    #game-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    @keyframes floatBounce {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+    .float-anim {
+      animation: floatBounce 2.2s ease-in-out infinite;
+    }
+    #joystick-zone {
+      position: fixed;
+      left: max(14px, env(safe-area-inset-left));
+      bottom: max(14px, env(safe-area-inset-bottom));
+      width: 120px;
+      height: 120px;
+      z-index: 9999;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    #joystick-base {
+      width: 100%;
+      height: 100%;
+      border-radius: 9999px;
+      background: rgba(15, 23, 42, 0.55);
+      border: 2px solid rgba(255, 255, 255, 0.35);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.35);
+    }
+    #joystick-knob {
+      width: 48px;
+      height: 48px;
+      border-radius: 9999px;
+      background: linear-gradient(135deg, #34d399, #10b981);
+      border: 2px solid #fff;
+      box-shadow: 0 4px 12px rgba(16, 185, 129, 0.5);
+      transform: translate(0px, 0px);
+      pointer-events: none;
+    }
+    #action-buttons {
+      position: fixed;
+      right: max(14px, env(safe-area-inset-right));
+      bottom: max(14px, env(safe-area-inset-bottom));
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      align-items: flex-end;
+      pointer-events: auto;
+      touch-action: none;
+    }
+    .act-btn {
+      min-width: 124px;
+      padding: 12px 16px;
+      border-radius: 14px;
+      font-weight: 800;
+      font-size: 13px;
+      color: #fff;
+      border: 2px solid rgba(255,255,255,0.4);
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: transform 0.08s ease;
+    }
+    .act-btn:active {
+      transform: scale(0.92);
+    }
+    @media (orientation: landscape) and (max-height: 550px) {
+      #joystick-zone {
+        width: 96px;
+        height: 96px;
+        left: max(10px, env(safe-area-inset-left));
+        bottom: max(10px, env(safe-area-inset-bottom));
+      }
+      #joystick-knob {
+        width: 38px;
+        height: 38px;
+      }
+      #action-buttons {
+        right: max(10px, env(safe-area-inset-right));
+        bottom: max(10px, env(safe-area-inset-bottom));
+        gap: 6px;
+      }
+      .act-btn {
+        min-width: 106px;
+        padding: 8px 12px;
+        font-size: 11px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container"></div>
+
+  <!-- Tela Inicial (apenas nome do jogo e botão JOGAR) -->
+  <div id="start-screen" class="fixed inset-0 z-[10000] pointer-events-auto flex flex-col items-center justify-center bg-gradient-to-b from-slate-900/90 via-emerald-950/90 to-slate-950/95 p-4 text-center">
+    <div class="max-w-md w-full rounded-3xl border border-emerald-400/30 bg-slate-900/80 p-8 shadow-2xl backdrop-blur-md">
+      <div class="float-anim text-5xl mb-3">⚽</div>
+      <h1 class="text-3xl sm:text-4xl font-black tracking-tight text-white drop-shadow">
+        ROUBE UM <span class="text-emerald-400">CRAQUE 3D</span>
+      </h1>
+      <button id="play-btn" type="button" class="relative z-[10001] mt-7 w-full rounded-2xl bg-gradient-to-r from-emerald-500 to-lime-400 px-6 py-4 text-xl font-black text-slate-950 shadow-lg shadow-emerald-500/30 hover:brightness-110 active:scale-95 transition cursor-pointer">
+        JOGAR
+      </button>
+    </div>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden fixed inset-0 pointer-events-none z-[9990]">
+    <!-- Topo Esquerdo: Dinheiro e Renda -->
+    <div class="fixed left-3 top-3 flex flex-col gap-1.5 pointer-events-auto" style="left: max(12px, env(safe-area-inset-left)); top: max(12px, env(safe-area-inset-top));">
+      <div class="rounded-2xl bg-slate-900/80 border border-white/15 px-3.5 py-2 text-white backdrop-blur-md shadow-lg">
+        <div class="text-[11px] uppercase tracking-wider text-emerald-300 font-bold">Caixa do Clube</div>
+        <div class="flex items-baseline gap-2">
+          <span id="money-text" class="text-xl font-black text-amber-300">R$250</span>
+          <span id="income-text" class="text-xs font-bold text-emerald-400">+R$0/s</span>
+        </div>
+      </div>
+      <div class="rounded-xl bg-slate-900/75 border border-white/10 px-3 py-1 text-xs font-bold text-slate-200 backdrop-blur-md">
+        Elenco: <span id="roster-count" class="text-emerald-400">0/10</span>
+      </div>
+    </div>
+
+    <!-- Topo Direito: Apenas botões de Zoom (+ / -) -->
+    <div class="fixed right-3 top-3 flex items-center gap-2 pointer-events-auto z-[9998]" style="right: max(12px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top));">
+      <button id="btn-zoom-in" type="button" title="Aproximar câmera (Zoom +)" class="h-11 w-11 rounded-xl bg-slate-900/90 border-2 border-emerald-400/70 text-white font-black text-xl flex items-center justify-center shadow-lg cursor-pointer backdrop-blur-md active:scale-90 transition">
+        +
+      </button>
+      <button id="btn-zoom-out" type="button" title="Afastar câmera (Zoom -)" class="h-11 w-11 rounded-xl bg-slate-900/90 border-2 border-emerald-400/70 text-white font-black text-xl flex items-center justify-center shadow-lg cursor-pointer backdrop-blur-md active:scale-90 transition">
+        −
+      </button>
+    </div>
+
+    <!-- Avisos sempre no TOPO da tela -->
+    <div class="fixed left-1/2 -translate-x-1/2 top-3 flex flex-col items-center gap-1.5 pointer-events-none z-[9995] max-w-[52vw]" style="top: max(10px, env(safe-area-inset-top));">
+      <div id="carrying-banner" class="hidden rounded-xl bg-amber-500/95 border-2 border-white px-3.5 py-1 text-center text-slate-950 font-black text-xs sm:text-sm shadow-xl">
+        Levando: <span id="carrying-name">Craque</span> — leve para um pedestal livre!
+      </div>
+      <div id="toast-msg" class="hidden rounded-xl bg-slate-900/92 border border-emerald-400/60 px-3.5 py-1.5 text-center text-xs sm:text-sm font-bold text-white shadow-xl backdrop-blur-md"></div>
+    </div>
+  </div>
+
+  <!-- Analógico Virtual -->
+  <div id="joystick-zone" class="hidden">
+    <div id="joystick-base">
+      <div id="joystick-knob"></div>
+    </div>
+  </div>
+
+  <!-- Botão de Ação (PEGAR / COLOCAR / VENDER) -->
+  <div id="action-buttons" class="hidden">
+    <button id="btn-sell" type="button" class="hidden act-btn bg-rose-600/95">💰 VENDER</button>
+    <button id="btn-grab" type="button" class="act-btn bg-emerald-600/95">🤝 PEGAR [E]</button>
+  </div>
+
+  <!-- Confirmação de Venda -->
+  <div id="sell-confirm-modal" class="hidden fixed inset-0 z-[10002] pointer-events-auto flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
+    <div class="max-w-sm w-full rounded-2xl border-2 border-amber-400/70 bg-slate-900 p-6 text-center text-white shadow-2xl">
+      <div id="sell-player-info" class="text-xs font-bold uppercase tracking-wider text-amber-300 mb-2"></div>
+      <p class="text-lg font-black leading-snug text-white">
+        você realmente deseja vender esse jogador
+      </p>
+      <div class="mt-5 flex items-center justify-center gap-3">
+        <button id="btn-sell-yes" type="button" class="flex-1 rounded-xl bg-emerald-500 px-4 py-3 text-sm font-black text-slate-950 hover:brightness-110 active:scale-95 transition cursor-pointer">
+          SIM
+        </button>
+        <button id="btn-sell-no" type="button" class="flex-1 rounded-xl bg-rose-600 px-4 py-3 text-sm font-black text-white hover:brightness-110 active:scale-95 transition cursor-pointer">
+          NÃO
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SAVE_STORAGE_KEY = 'roube_um_craque_3d_save_v1';
+
+    function clearSavedBaseProgress() {
+      try {
+        localStorage.removeItem(SAVE_STORAGE_KEY);
+      } catch (e) {}
+    }
+
+    function saveGameProgress() {
+      // Save de base desativado na v40
+    }
+
+    function getUpperFloorSurfaceY() {
+      const roofY = WALL_H + 0.2;
+      const roofH = 0.45;
+      const upperY = roofY + roofH / 2 + 0.08;
+      const deckThick = 0.28;
+      return upperY + deckThick / 2;
+    }
+
+    function placeUnitOnPedestal(ped, data, storedMoney = 0) {
+      if (!ped || !data) return;
+      const mesh = createCharacterMesh(data.jersey, true, data.hair, null, data.stripe, data.num);
+      const baseY = ped.isUpper ? (getUpperFloorSurfaceY() + 0.48) : (BASE_FLOOR_Y + 0.5);
+      mesh.position.set(ped.x, baseY, ped.z);
+      mesh.scale.set(1.05, 1.05, 1.05);
+      mesh.rotation.y = ped.btnZ > ped.z ? 0 : Math.PI;
+      if (mesh.userData.priceSprite) {
+        mesh.userData.priceSprite.visible = false;
+      }
+      animateWalkLimbs(mesh, 0, false);
+      scene.add(mesh);
+
+      ped.unit = { data, mesh };
+      ped.storedMoney = Math.max(0, Number(storedMoney) || 0);
+      totalIncome += data.income;
+    }
+
+    function applyBaseVisualState() {
+      if (playerBaseWallsGroup) {
+        playerBaseWallsGroup.visible = !!wallsPurchased;
+      }
+      if (buyWallPadMesh) {
+        buyWallPadMesh.visible = !wallsPurchased;
+      }
+      if (buyWallLabelSprite) {
+        buyWallLabelSprite.visible = !wallsPurchased;
+      }
+
+      if (playerSolidRoofGroup) {
+        playerSolidRoofGroup.visible = !!roofPurchased && !stairsPurchased;
+      }
+      if (playerHoleRoofGroup) {
+        playerHoleRoofGroup.visible = !!stairsPurchased;
+      }
+      if (playerBaseRoofMesh) {
+        playerBaseRoofMesh.visible = !!roofPurchased;
+      }
+      const canShowRoofBtn = !!wallsPurchased && !roofPurchased;
+      if (buyRoofPadMesh) {
+        buyRoofPadMesh.visible = canShowRoofBtn;
+      }
+      if (buyRoofLabelSprite) {
+        buyRoofLabelSprite.visible = canShowRoofBtn;
+      }
+
+      if (playerBaseStairsGroup) {
+        playerBaseStairsGroup.visible = !!stairsPurchased;
+      }
+      if (playerUpperFloorGroup) {
+        playerUpperFloorGroup.visible = !!stairsPurchased;
+      }
+      const canShowStairsBtn = !!wallsPurchased && !!roofPurchased && !stairsPurchased;
+      if (buyStairsPadMesh) {
+        buyStairsPadMesh.visible = canShowStairsBtn;
+      }
+      if (buyStairsLabelSprite) {
+        buyStairsLabelSprite.visible = canShowStairsBtn;
+      }
+
+      if (upperPedestalsGroup) {
+        upperPedestalsGroup.visible = !!upperPedestalsPurchased;
+      }
+      const canShowUpperPedBtn = !!stairsPurchased && !upperPedestalsPurchased;
+      if (buyUpperPedPadMesh) {
+        buyUpperPedPadMesh.visible = canShowUpperPedBtn;
+      }
+      if (buyUpperPedLabelSprite) {
+        buyUpperPedLabelSprite.visible = canShowUpperPedBtn;
+      }
+
+      if (playerUpperWallsGroup) {
+        playerUpperWallsGroup.visible = !!upperWallsPurchased;
+      }
+      const canShowUpperWallsBtn = !!upperPedestalsPurchased && !upperWallsPurchased;
+      if (buyUpperWallsPadMesh) {
+        buyUpperWallsPadMesh.visible = canShowUpperWallsBtn;
+      }
+      if (buyUpperWallsLabelSprite) {
+        buyUpperWallsLabelSprite.visible = canShowUpperWallsBtn;
+      }
+
+      if (playerUpperRoofGroup) {
+        playerUpperRoofGroup.visible = !!upperRoofPurchased;
+      }
+      const canShowUpperRoofBtn = !!upperWallsPurchased && !upperRoofPurchased;
+      if (buyUpperRoofPadMesh) {
+        buyUpperRoofPadMesh.visible = canShowUpperRoofBtn;
+      }
+      if (buyUpperRoofLabelSprite) {
+        buyUpperRoofLabelSprite.visible = canShowUpperRoofBtn;
+      }
+    }
+
+    function loadGameProgress() {
+      clearSavedBaseProgress();
+      return false;
+    }
+
+    // ---------- CONFIGURAÇÕES DOS CRAQUES ----------
+    const PLAYERS_DATA = [
+      { id: 'goleiro', name: 'Goleiro Reserva', rarity: 'Comum', color: 0x38bdf8, jersey: 0x0ea5e9, stripe: 0x0369a1, num: '1', hair: 0x1f2937, price: 50, income: 6 },
+      { id: 'lateral', name: 'Lateral Rápido', rarity: 'Comum', color: 0x4ade80, jersey: 0x16a34a, stripe: 0xffffff, num: '2', hair: 0x451a03, price: 110, income: 14 },
+      { id: 'volante', name: 'Volante Raçudo', rarity: 'Raro', color: 0xfacc15, jersey: 0xeab308, stripe: 0x15803d, num: '5', hair: 0x111827, price: 240, income: 30 },
+      { id: 'ponta', name: 'Ponta Habilidoso', rarity: 'Raro', color: 0xfb923c, jersey: 0xf97316, stripe: 0x0f172a, num: '7', hair: 0xca8a04, price: 420, income: 55 },
+      { id: 'camisa10', name: 'Camisa 10 Clássico', rarity: 'Épico', color: 0xc084fc, jersey: 0x9333ea, stripe: 0xfef08a, num: '10', hair: 0x0f172a, price: 850, income: 115 },
+      { id: 'artilheiro', name: 'Artilheiro Nato', rarity: 'Épico', color: 0xf472b6, jersey: 0xdc2626, stripe: 0x0f172a, num: '9', hair: 0x713f12, price: 1500, income: 210 },
+      { id: 'rei', name: 'O Rei da Bola', rarity: 'Lendário', color: 0xfbbf24, jersey: 0xffffff, stripe: 0x0f172a, num: '10', hair: 0x18181b, price: 3200, income: 480 },
+      { id: 'mundial', name: 'Craque Mundial', rarity: 'Lendário', color: 0xef4444, jersey: 0x1d4ed8, stripe: 0xef4444, num: '11', hair: 0xfacc15, price: 6500, income: 1000 }
+    ];
+
+    // ---------- ÁUDIO ----------
+    let audioCtx = null;
+    function initAudio() {
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      } catch (e) {}
+    }
+    function playTone(freq, dur = 0.12, type = 'sine', vol = 0.08) {
+      try {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + dur);
+      } catch (e) {}
+    }
+
+    // ---------- ESTADO DO JOGO ----------
+    let gameStarted = false;
+    let money = 250;
+    let totalIncome = 0;
+    let carriedUnit = null;
+    let walkAnimPhase = 0;
+
+    let wallsPurchased = false;
+    let roofPurchased = false;
+    let stairsPurchased = false;
+    let upperPedestalsPurchased = false;
+    let upperWallsPurchased = false;
+    let upperRoofPurchased = false;
+    let pendingSellPedestal = null;
+    const WALL_PRICE = 1000;
+    const ROOF_PRICE = 2000;
+    const STAIRS_PRICE = 3000;
+    const UPPER_PED_PRICE = 4000;
+    const UPPER_WALLS_PRICE = 5000;
+    const UPPER_ROOF_PRICE = 6000;
+
+    const beltUnits = [];
+    const pedestals = [];
+    const upperPedestals = [];
+    const allBases = [];
+    const keys = {};
+    let joyX = 0, joyY = 0;
+    let camYaw = Math.PI;
+    let camPitch = 0.45;
+    let camDist = 6;
+
+    let activeCamPointerId = null;
+    let lastCamX = 0, lastCamY = 0;
+    let activeJoyTouchId = null;
+
+    // ---------- THREE.JS ----------
+    let scene, camera, renderer, playerMesh;
+    let playerBaseWallsGroup = null;
+    let playerBaseRoofMesh = null;
+
+    let buyWallPadMesh = null;
+    let buyWallLabelSprite = null;
+    let buyWallCooldown = 0;
+
+    let buyRoofPadMesh = null;
+    let buyRoofLabelSprite = null;
+    let buyRoofCooldown = 0;
+
+    let buyStairsPadMesh = null;
+    let buyStairsLabelSprite = null;
+    let buyStairsCooldown = 0;
+
+    let playerSolidRoofGroup = null;
+    let playerHoleRoofGroup = null;
+    let playerBaseStairsGroup = null;
+    let playerUpperFloorGroup = null;
+    let upperPedestalsGroup = null;
+    let playerUpperWallsGroup = null;
+    let playerUpperRoofGroup = null;
+
+    let buyUpperPedPadMesh = null;
+    let buyUpperPedLabelSprite = null;
+    let buyUpperPedCooldown = 0;
+
+    let buyUpperWallsPadMesh = null;
+    let buyUpperWallsLabelSprite = null;
+    let buyUpperWallsCooldown = 0;
+
+    let buyUpperRoofPadMesh = null;
+    let buyUpperRoofLabelSprite = null;
+    let buyUpperRoofCooldown = 0;
+
+    let playerVelY = 0;
+
+    // SUA base (lado direito central)
+    const BASE_POS = new THREE.Vector3(34, 0, 0);
+    const BASE_W = 28;
+    const BASE_D = 22;
+    const BASE_FLOOR_Y = 0.18;
+    const WALL_H = 7.5;
+
+    const BUY_WALL_PAD_POS = new THREE.Vector3(BASE_POS.x - BASE_W / 2 - 2.6, 0, BASE_POS.z - 6.6);
+    const BUY_ROOF_PAD_POS = new THREE.Vector3(BASE_POS.x - BASE_W / 2 - 2.6, 0, BASE_POS.z - 4.0);
+    const BUY_STAIRS_PAD_POS = new THREE.Vector3(BASE_POS.x - BASE_W / 2 - 2.6, 0, BASE_POS.z - 1.4);
+    const BUY_UPPER_PED_PAD_POS = new THREE.Vector3(BASE_POS.x - BASE_W / 2 - 2.6, 0, BASE_POS.z + 1.4);
+    const BUY_UPPER_WALLS_PAD_POS = new THREE.Vector3(BASE_POS.x - BASE_W / 2 - 2.6, 0, BASE_POS.z + 4.0);
+    const BUY_UPPER_ROOF_PAD_POS = new THREE.Vector3(BASE_POS.x - BASE_W / 2 - 2.6, 0, BASE_POS.z + 6.6);
+
+    const BELT_WIDTH = 3.2;
+    const BELT_LENGTH = 124;
+    const BELT_THICKNESS = 0.08;
+    const BELT_TOP_Y = BELT_THICKNESS;
+    const BELT_SPEED = 5.2;
+    const UNIT_SPACING = 10.5;
+    const ARENA_LIMIT = 51;
+
+    function createLabelSprite(text, borderColor = '#4ade80', textColor = '#fde047', wScale = 2.4, hScale = 0.9) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 320;
+      canvas.height = 110;
+      const ctx = canvas.getContext('2d');
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.minFilter = THREE.LinearFilter;
+      const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+      const sprite = new THREE.Sprite(material);
+      sprite.scale.set(wScale, hScale, 1);
+      sprite.renderOrder = 999;
+      sprite.userData = { canvas, ctx, texture, lastText: '' };
+      updateLabelSprite(sprite, text, borderColor, textColor);
+      return sprite;
+    }
+
+    function updateLabelSprite(sprite, text, borderColor = '#4ade80', textColor = '#fde047') {
+      if (!sprite || !sprite.userData) return;
+      if (!text) {
+        sprite.visible = false;
+        sprite.userData.lastText = '';
+        return;
+      }
+      sprite.visible = true;
+      if (text === sprite.userData.lastText) return;
+      sprite.userData.lastText = text;
+
+      const { canvas, ctx, texture } = sprite.userData;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const padX = 12, padY = 14;
+      const w = canvas.width - padX * 2;
+      const h = canvas.height - padY * 2;
+      const r = 20;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(padX + r, padY);
+      ctx.lineTo(padX + w - r, padY);
+      ctx.quadraticCurveTo(padX + w, padY, padX + w, padY + r);
+      ctx.lineTo(padX + w, padY + h - r);
+      ctx.quadraticCurveTo(padX + w, padY + h, padX + w - r, padY + h);
+      ctx.lineTo(padX + r, padY + h);
+      ctx.quadraticCurveTo(padX, padY + h, padX, padY + h - r);
+      ctx.lineTo(padX, padY + r);
+      ctx.quadraticCurveTo(padX, padY, padX + r, padY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = 'bold 34px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = textColor;
+      ctx.fillText(text, canvas.width / 2, canvas.height / 2 + 2);
+
+      texture.needsUpdate = true;
+    }
+
+    function showToast(text, duration = 1800) {
+      const el = document.getElementById('toast-msg');
+      if (!el) return;
+      el.textContent = text;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), duration);
+    }
+
+    function getActivePedestalList() {
+      const isOnUpper = stairsPurchased && playerMesh && playerMesh.position.y > BASE_FLOOR_Y + 3.0;
+      return isOnUpper ? upperPedestals : pedestals;
+    }
+
+    function findNearbyFreePedestal() {
+      let bestPed = null;
+      let bestDist = 4.8;
+      const list = getActivePedestalList();
+      for (const p of list) {
+        if (p.unit !== null) continue;
+        const d = Math.hypot(playerMesh.position.x - p.x, playerMesh.position.z - p.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestPed = p;
+        }
+      }
+      return bestPed;
+    }
+
+    function findNearbyOccupiedPedestal() {
+      let bestPed = null;
+      let bestDist = 4.8;
+      const list = getActivePedestalList();
+      for (const p of list) {
+        if (p.unit === null) continue;
+        const d = Math.hypot(playerMesh.position.x - p.x, playerMesh.position.z - p.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestPed = p;
+        }
+      }
+      return bestPed;
+    }
+
+    function getSellValue(unit) {
+      if (!unit || !unit.data) return 0;
+      return Math.max(10, Math.floor(unit.data.price * 0.7));
+    }
+
+    function openSellConfirm() {
+      if (!gameStarted || carriedUnit || pendingSellPedestal) return;
+      const ped = findNearbyOccupiedPedestal();
+      if (!ped || !ped.unit) return;
+      pendingSellPedestal = ped;
+      const val = getSellValue(ped.unit);
+      const info = document.getElementById('sell-player-info');
+      if (info) info.textContent = `${ped.unit.data.name} • Receber R$${val.toLocaleString('pt-BR')}`;
+      const modal = document.getElementById('sell-confirm-modal');
+      if (modal) modal.classList.remove('hidden');
+      updateSellButtonVisibility();
+    }
+
+    function closeSellConfirm() {
+      pendingSellPedestal = null;
+      const modal = document.getElementById('sell-confirm-modal');
+      if (modal) modal.classList.add('hidden');
+      updateSellButtonVisibility();
+    }
+
+    function confirmSellPlayer() {
+      if (!pendingSellPedestal || !pendingSellPedestal.unit) {
+        closeSellConfirm();
+        return;
+      }
+      const ped = pendingSellPedestal;
+      const soldUnit = ped.unit;
+      const refund = getSellValue(soldUnit);
+
+      totalIncome = Math.max(0, totalIncome - soldUnit.data.income);
+      money += refund;
+      scene.remove(soldUnit.mesh);
+      ped.unit = null;
+      ped.storedMoney = 0;
+
+      pendingSellPedestal = null;
+      const modal = document.getElementById('sell-confirm-modal');
+      if (modal) modal.classList.add('hidden');
+
+      playTone(440, 0.12, 'triangle', 0.1);
+      playTone(660, 0.16, 'triangle', 0.1);
+      showToast(`${soldUnit.data.name} vendido por R$${refund.toLocaleString('pt-BR')}!`, 2000);
+      updateHUD();
+      updateSellButtonVisibility();
+      saveGameProgress();
+    }
+
+    function updateSellButtonVisibility() {
+      const btn = document.getElementById('btn-sell');
+      if (!btn) return;
+      const isOnUpperFloor = stairsPurchased && playerMesh && playerMesh.position.y > BASE_FLOOR_Y + 3.0;
+      if (!gameStarted || carriedUnit || pendingSellPedestal || isOnUpperFloor) {
+        btn.classList.add('hidden');
+        return;
+      }
+      const ped = findNearbyOccupiedPedestal();
+      if (ped && ped.unit) {
+        const val = getSellValue(ped.unit);
+        btn.textContent = `💰 VENDER (+R$${val})`;
+        btn.classList.remove('hidden');
+      } else {
+        btn.classList.add('hidden');
+      }
+    }
+
+    function updateActionButtonLabel() {
+      const btn = document.getElementById('btn-grab');
+      if (!btn) return;
+      if (carriedUnit && findNearbyFreePedestal()) {
+        btn.textContent = '📥 COLOCAR [E]';
+        btn.classList.remove('bg-emerald-600/95');
+        btn.classList.add('bg-amber-600/95');
+      } else {
+        btn.textContent = '🤝 PEGAR [E]';
+        btn.classList.remove('bg-amber-600/95');
+        btn.classList.add('bg-emerald-600/95');
+      }
+    }
+
+
+    // ---------- BOTS JOGANDO (BASE IGUAL À SUA, APENAS 2 BOTS NAS BASES EXISTENTES) ----------
+    const rivalBots = [];
+
+    function createEqualBotBaseGroup(bx, bz) {
+      const group = new THREE.Group();
+      const bW = BASE_W;
+      const bD = BASE_D;
+      const bFloorY = BASE_FLOOR_Y;
+      const bWallH = WALL_H;
+      const wallT = 0.7;
+
+      // Pedestais e botões de coleta do 1º andar iguais aos da sua base
+      const peds = [];
+      const zRows = [
+        { z: bz - 7.5, btnOffsetZ: 2.7 },
+        { z: bz + 7.5, btnOffsetZ: -2.7 }
+      ];
+      for (const row of zRows) {
+        for (let i = 0; i < 5; i++) {
+          const px = bx - 10 + i * 5;
+          const pz = row.z;
+          const pedMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.7, 2.0, 0.5, 16),
+            new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4, roughness: 0.4 })
+          );
+          pedMesh.position.set(px, bFloorY + 0.25, pz);
+          group.add(pedMesh);
+
+          const btnX = px;
+          const btnZ = pz + row.btnOffsetZ;
+          const btnMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1.5, 0.14, 1.5),
+            new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.2 })
+          );
+          btnMesh.position.set(btnX, bFloorY + 0.07, btnZ);
+          group.add(btnMesh);
+
+          peds.push({
+            isUpper: false,
+            x: px,
+            z: pz,
+            y: bFloorY + 0.5,
+            btnX,
+            btnZ,
+            btnMesh,
+            storedMoney: 0,
+            btnCooldown: 0,
+            unit: null
+          });
+        }
+      }
+
+      // 1º Andar: Paredes com janelas idênticas à sua base
+      const walls1 = new THREE.Group();
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6, metalness: 0.1 });
+      const winFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
+      const winGlassMat = new THREE.MeshStandardMaterial({
+        color: 0xbae6fd,
+        roughness: 0.08,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false
+      });
+
+      const winBottom = 3.0;
+      const winTop = 5.6;
+      const winH = winTop - winBottom;
+
+      const backWallX = bx + (bx < 0 ? -bW / 2 : bW / 2);
+      const w1Bot = new THREE.Mesh(new THREE.BoxGeometry(wallT, winBottom, bD + wallT), wallMat);
+      w1Bot.position.set(backWallX, winBottom / 2, bz);
+      const w1TopH = bWallH - winTop;
+      const w1Top = new THREE.Mesh(new THREE.BoxGeometry(wallT, w1TopH, bD + wallT), wallMat);
+      w1Top.position.set(backWallX, winTop + w1TopH / 2, bz);
+      walls1.add(w1Bot, w1Top);
+
+      [[-bD / 2 - wallT / 2, -7.6], [-4.4, -1.6], [1.6, 4.4], [7.6, bD / 2 + wallT / 2]].forEach(([z1, z2]) => {
+        const pW = z2 - z1;
+        const pil = new THREE.Mesh(new THREE.BoxGeometry(wallT, winH, pW), wallMat);
+        pil.position.set(backWallX, winBottom + winH / 2, bz + (z1 + z2) / 2);
+        walls1.add(pil);
+      });
+      [-6, 0, 6].forEach(wz => {
+        const gl = new THREE.Mesh(new THREE.BoxGeometry(0.08, winH, 3.2), winGlassMat);
+        gl.position.set(backWallX, winBottom + winH / 2, bz + wz);
+        const sl = new THREE.Mesh(new THREE.BoxGeometry(wallT + 0.16, 0.16, 3.4), winFrameMat);
+        sl.position.set(backWallX, winBottom, bz + wz);
+        const ln = new THREE.Mesh(new THREE.BoxGeometry(wallT + 0.16, 0.16, 3.4), winFrameMat);
+        ln.position.set(backWallX, winTop, bz + wz);
+        walls1.add(gl, sl, ln);
+      });
+
+      [-bD / 2, bD / 2].forEach(dz => {
+        const z = bz + dz;
+        const sBot = new THREE.Mesh(new THREE.BoxGeometry(bW, winBottom, wallT), wallMat);
+        sBot.position.set(bx, winBottom / 2, z);
+        const sTop = new THREE.Mesh(new THREE.BoxGeometry(bW, w1TopH, wallT), wallMat);
+        sTop.position.set(bx, winTop + w1TopH / 2, z);
+        walls1.add(sBot, sTop);
+
+        [[-bW / 2, -9.9], [-6.1, -1.9], [1.9, 6.1], [9.9, bW / 2]].forEach(([x1, x2]) => {
+          const pW = x2 - x1;
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(pW, winH, wallT), wallMat);
+          pil.position.set(bx + (x1 + x2) / 2, winBottom + winH / 2, z);
+          walls1.add(pil);
+        });
+        [-8, 0, 8].forEach(wx => {
+          const gl = new THREE.Mesh(new THREE.BoxGeometry(3.8, winH, 0.08), winGlassMat);
+          gl.position.set(bx + wx, winBottom + winH / 2, z);
+          const sl = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.16, wallT + 0.16), winFrameMat);
+          sl.position.set(bx + wx, winBottom, z);
+          const ln = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.16, wallT + 0.16), winFrameMat);
+          ln.position.set(bx + wx, winTop, z);
+          walls1.add(gl, sl, ln);
+        });
+      });
+      walls1.visible = false;
+      group.add(walls1);
+
+      // 1º Andar: Teto sólido + Teto com abertura para escada, idênticos à sua base
+      const roofY = bWallH + 0.2;
+      const roofH = 0.45;
+      const roofMinX = bx - bW / 2 - 0.4;
+      const roofMaxX = bx + bW / 2 + 0.4;
+      const roofMinZ = bz - bD / 2 - 0.4;
+      const roofMaxZ = bz + bD / 2 + 0.4;
+      const botRoofMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide });
+      const botLightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+
+      const roof1Solid = new THREE.Group();
+      const solidMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(roofMaxX - roofMinX, roofH, roofMaxZ - roofMinZ),
+        botRoofMat
+      );
+      solidMesh.position.set(bx, roofY, bz);
+      roof1Solid.add(solidMesh);
+      [-8, 0, 8].forEach(lx => {
+        [-5, 5].forEach(lz => {
+          const fix = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 1.4), botLightMat);
+          fix.position.set(bx + lx, roofY - 0.25, bz + lz);
+          roof1Solid.add(fix);
+        });
+      });
+      group.add(roof1Solid);
+      roof1Solid.visible = false;
+
+      // Escada na mesma posição do canto da base do bot
+      const bLadderX = bx + (bx < 0 ? -bW / 2 + 1.45 : bW / 2 - 1.45);
+      const bLadderZ = bz + bD / 2 - 0.55;
+      const hMinX = bLadderX - 1.15;
+      const hMaxX = bLadderX + 1.15;
+      const hMinZ = bLadderZ - 1.15;
+      const hMaxZ = bLadderZ + 1.15;
+
+      const roof1Hole = new THREE.Group();
+      const rLeftW = hMinX - roofMinX;
+      if (rLeftW > 0.05) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(rLeftW, roofH, roofMaxZ - roofMinZ), botRoofMat);
+        m.position.set(roofMinX + rLeftW / 2, roofY, bz);
+        roof1Hole.add(m);
+      }
+      const rRightW = roofMaxX - hMaxX;
+      if (rRightW > 0.05) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(rRightW, roofH, roofMaxZ - roofMinZ), botRoofMat);
+        m.position.set(hMaxX + rRightW / 2, roofY, bz);
+        roof1Hole.add(m);
+      }
+      const rTopD = hMinZ - roofMinZ;
+      if (rTopD > 0.05) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(hMaxX - hMinX, roofH, rTopD), botRoofMat);
+        m.position.set((hMinX + hMaxX) / 2, roofY, roofMinZ + rTopD / 2);
+        roof1Hole.add(m);
+      }
+      const rBotD = roofMaxZ - hMaxZ;
+      if (rBotD > 0.05) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(hMaxX - hMinX, roofH, rBotD), botRoofMat);
+        m.position.set((hMinX + hMaxX) / 2, roofY, hMaxZ + rBotD / 2);
+        roof1Hole.add(m);
+      }
+      [-8, 0, 8].forEach(lx => {
+        [-6, 6].forEach(lz => {
+          const fix = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 1.3), botLightMat);
+          fix.position.set(bx + lx, roofY - 0.25, bz + lz);
+          roof1Hole.add(fix);
+        });
+      });
+      group.add(roof1Hole);
+      roof1Hole.visible = false;
+
+      // Escada reta idêntica à sua base (dois montantes + 15 degraus)
+      const stairs1 = new THREE.Group();
+      const stairStepMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45, metalness: 0.2 });
+      const stairFrameMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.65, roughness: 0.25 });
+      const rungCount = 15;
+      const ladderHalfW = 0.72;
+      const totalRise = roofY + roofH / 2 + 0.08 - bFloorY;
+
+      [-ladderHalfW, ladderHalfW].forEach(lx => {
+        const rail = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.065, 0.065, totalRise + 0.3, 12),
+          stairFrameMat
+        );
+        rail.position.set(bLadderX + lx, bFloorY + totalRise / 2, bLadderZ);
+        stairs1.add(rail);
+      });
+      for (let r = 0; r < rungCount; r++) {
+        const t = (r + 0.5) / rungCount;
+        const ry = bFloorY + totalRise * t;
+        const rung = new THREE.Mesh(
+          new THREE.BoxGeometry(ladderHalfW * 2, 0.08, 0.18),
+          stairStepMat
+        );
+        rung.position.set(bLadderX, ry, bLadderZ);
+        stairs1.add(rung);
+      }
+      stairs1.visible = false;
+      group.add(stairs1);
+
+      // Piso do 2º andar com recorte da escada idêntico à sua base
+      const upperFloor = new THREE.Group();
+      const upperDeckMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide });
+      const upperY = roofY + roofH / 2 + 0.08;
+      const deckThick = 0.28;
+      const deckXMin = bx - bW / 2;
+      const deckXMax = bx + bW / 2;
+      const deckZMin = bz - bD / 2;
+      const deckZMax = bz + bD / 2;
+
+      const frontSpanX = Math.max(0.2, hMinX - deckXMin);
+      const uFrontMain = new THREE.Mesh(
+        new THREE.BoxGeometry(frontSpanX, deckThick, deckZMax - deckZMin),
+        upperDeckMat
+      );
+      uFrontMain.position.set(deckXMin + frontSpanX / 2, upperY, bz);
+      upperFloor.add(uFrontMain);
+
+      const backSpanX = deckXMax - hMaxX;
+      if (backSpanX > 0.05) {
+        const uBackMain = new THREE.Mesh(
+          new THREE.BoxGeometry(backSpanX, deckThick, deckZMax - deckZMin),
+          upperDeckMat
+        );
+        uBackMain.position.set(hMaxX + backSpanX / 2, upperY, bz);
+        upperFloor.add(uBackMain);
+      }
+
+      const midSpanX = Math.max(0.2, Math.min(deckXMax, hMaxX) - hMinX);
+      const topSideD = hMinZ - deckZMin;
+      if (topSideD > 0.05) {
+        const uTopBand = new THREE.Mesh(
+          new THREE.BoxGeometry(midSpanX, deckThick, topSideD),
+          upperDeckMat
+        );
+        uTopBand.position.set(hMinX + midSpanX / 2, upperY, deckZMin + topSideD / 2);
+        upperFloor.add(uTopBand);
+      }
+
+      const botSideD = deckZMax - hMaxZ;
+      if (botSideD > 0.05) {
+        const uBotBand = new THREE.Mesh(
+          new THREE.BoxGeometry(midSpanX, deckThick, botSideD),
+          upperDeckMat
+        );
+        uBotBand.position.set(hMinX + midSpanX / 2, upperY, hMaxZ + botSideD / 2);
+        upperFloor.add(uBotBand);
+      }
+
+      upperFloor.visible = false;
+      group.add(upperFloor);
+
+      // 2º Andar: Pedestais e botões de coleta iguais aos da sua base
+      const upperPedsGroup = new THREE.Group();
+      const upperPeds = [];
+      const upperDeckTopY = upperY + deckThick / 2;
+      const upRows = [
+        { z: bz - 6.5, btnOffsetZ: 2.3 },
+        { z: bz + 6.5, btnOffsetZ: -2.3 }
+      ];
+      for (const row of upRows) {
+        for (let i = 0; i < 4; i++) {
+          const px = bx - 9 + i * 5.2;
+          const pz = row.z;
+          const insideHole = px > hMinX + 0.6 && px < hMaxX - 0.6 && pz > hMinZ + 0.6 && pz < hMaxZ - 0.6;
+          if (!insideHole) {
+            const upPed = new THREE.Mesh(
+              new THREE.CylinderGeometry(1.55, 1.85, 0.48, 16),
+              new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.35 })
+            );
+            upPed.position.set(px, upperDeckTopY + 0.24, pz);
+            upperPedsGroup.add(upPed);
+
+            const btnX = px;
+            const btnZ = pz + row.btnOffsetZ;
+            const upBtnMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(1.45, 0.14, 1.45),
+              new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.2 })
+            );
+            upBtnMesh.position.set(btnX, upperDeckTopY + 0.07, btnZ);
+            upperPedsGroup.add(upBtnMesh);
+
+            upperPeds.push({
+              isUpper: true,
+              x: px,
+              z: pz,
+              y: upperDeckTopY + 0.48,
+              btnX,
+              btnZ,
+              btnMesh: upBtnMesh,
+              storedMoney: 0,
+              btnCooldown: 0,
+              unit: null
+            });
+          }
+        }
+      }
+      upperPedsGroup.visible = false;
+      group.add(upperPedsGroup);
+
+      // 2º Andar: Paredes com janelas idênticas à sua base
+      const walls2 = new THREE.Group();
+      const upWallH = 6.2;
+      const upWallBaseY = upperDeckTopY;
+      const upWinBottom = upWallBaseY + 2.2;
+      const upWinTop = upWallBaseY + 4.6;
+      const upWinH = upWinTop - upWinBottom;
+
+      [bx + bW / 2, bx - bW / 2].forEach(wx => {
+        const botH = upWinBottom - upWallBaseY;
+        const botMesh = new THREE.Mesh(new THREE.BoxGeometry(wallT, botH, bD + wallT), wallMat);
+        botMesh.position.set(wx, upWallBaseY + botH / 2, bz);
+        walls2.add(botMesh);
+
+        const topPartH = (upWallBaseY + upWallH) - upWinTop;
+        const topMesh = new THREE.Mesh(new THREE.BoxGeometry(wallT, topPartH, bD + wallT), wallMat);
+        topMesh.position.set(wx, upWinTop + topPartH / 2, bz);
+        walls2.add(topMesh);
+
+        [[-bD / 2 - wallT / 2, -7.6], [-4.4, -1.6], [1.6, 4.4], [7.6, bD / 2 + wallT / 2]].forEach(([z1, z2]) => {
+          const pW = z2 - z1;
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(wallT, upWinH, pW), wallMat);
+          pil.position.set(wx, upWinBottom + upWinH / 2, bz + (z1 + z2) / 2);
+          walls2.add(pil);
+        });
+
+        [-6, 0, 6].forEach(wz => {
+          const gl = new THREE.Mesh(new THREE.BoxGeometry(0.08, upWinH, 3.2), winGlassMat);
+          gl.position.set(wx, upWinBottom + upWinH / 2, bz + wz);
+          const sl = new THREE.Mesh(new THREE.BoxGeometry(wallT + 0.16, 0.15, 3.4), winFrameMat);
+          sl.position.set(wx, upWinBottom, bz + wz);
+          const ln = new THREE.Mesh(new THREE.BoxGeometry(wallT + 0.16, 0.15, 3.4), winFrameMat);
+          ln.position.set(wx, upWinTop, bz + wz);
+          walls2.add(gl, sl, ln);
+        });
+      });
+
+      [bz - bD / 2, bz + bD / 2].forEach(sz => {
+        const botH = upWinBottom - upWallBaseY;
+        const botMesh = new THREE.Mesh(new THREE.BoxGeometry(bW, botH, wallT), wallMat);
+        botMesh.position.set(bx, upWallBaseY + botH / 2, sz);
+        walls2.add(botMesh);
+
+        const topPartH = (upWallBaseY + upWallH) - upWinTop;
+        const topMesh = new THREE.Mesh(new THREE.BoxGeometry(bW, topPartH, wallT), wallMat);
+        topMesh.position.set(bx, upWinTop + topPartH / 2, sz);
+        walls2.add(topMesh);
+
+        [[-bW / 2, -9.9], [-6.1, -1.9], [1.9, 6.1], [9.9, bW / 2]].forEach(([x1, x2]) => {
+          const pW = x2 - x1;
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(pW, upWinH, wallT), wallMat);
+          pil.position.set(bx + (x1 + x2) / 2, upWinBottom + upWinH / 2, sz);
+          walls2.add(pil);
+        });
+
+        [-8, 0, 8].forEach(wx => {
+          const gl = new THREE.Mesh(new THREE.BoxGeometry(3.8, upWinH, 0.08), winGlassMat);
+          gl.position.set(bx + wx, upWinBottom + upWinH / 2, sz);
+          const sl = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.15, wallT + 0.16), winFrameMat);
+          sl.position.set(bx + wx, upWinBottom, sz);
+          const ln = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.15, wallT + 0.16), winFrameMat);
+          ln.position.set(bx + wx, upWinTop, sz);
+          walls2.add(gl, sl, ln);
+        });
+      });
+      walls2.visible = false;
+      group.add(walls2);
+
+      // 2º Andar: Teto + Luzes idênticos à sua base
+      const roof2 = new THREE.Group();
+      const upRoofY = upWallBaseY + upWallH + 0.22;
+      const roof2Mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(roofMaxX - roofMinX, roofH, roofMaxZ - roofMinZ),
+        botRoofMat
+      );
+      roof2Mesh.position.set(bx, upRoofY, bz);
+      roof2.add(roof2Mesh);
+      [-8, 0, 8].forEach(lx => {
+        [-5.5, 5.5].forEach(lz => {
+          const upFix = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 1.4), botLightMat);
+          upFix.position.set(bx + lx, upRoofY - 0.26, bz + lz);
+          roof2.add(upFix);
+        });
+      });
+      roof2.visible = false;
+      group.add(roof2);
+
+      scene.add(group);
+      return {
+        peds,
+        upperPeds,
+        walls1,
+        roof1Solid,
+        roof1Hole,
+        stairs1,
+        upperFloor,
+        upperPedsGroup,
+        walls2,
+        roof2,
+        ladderX: bLadderX,
+        ladderZ: bLadderZ,
+        upperFloorY: upperY
+      };
+    }
+
+    function initRivalBots() {
+      if (!scene || rivalBots.length > 0 || allBases.length === 0) return;
+
+      const existingBotBases = allBases
+        .filter(b => !b.isPlayerBase && b.x < 0 && (b.z === -30 || b.z === 30))
+        .slice(0, 2);
+
+      const profiles = [
+        { name: 'Bot Norte', hair: 0x1e293b, jersey: 0x0284c7, stripe: 0xfacc15, num: '8' },
+        { name: 'Bot Sul', hair: 0x451a03, jersey: 0xdc2626, stripe: 0xffffff, num: '9' }
+      ];
+
+      existingBotBases.forEach((b, idx) => {
+        const spec = profiles[idx] || profiles[0];
+        const mesh = createCharacterMesh(spec.jersey, false, spec.hair, null, spec.stripe, spec.num);
+        mesh.scale.set(1.1, 1.1, 1.1);
+        const startX = b.x + 6;
+        const startZ = b.z;
+        mesh.position.set(startX, BASE_FLOOR_Y, startZ);
+
+        const tagSprite = createLabelSprite(spec.name, '#38bdf8', '#ffffff', 3.0, 0.9);
+        tagSprite.position.set(0, 3.6, 0);
+        tagSprite.visible = true;
+        mesh.add(tagSprite);
+        scene.add(mesh);
+
+        const evo = createEqualBotBaseGroup(b.x, b.z);
+
+        rivalBots.push({
+          ...spec,
+          tagSprite,
+          baseX: b.x,
+          baseZ: b.z,
+          mesh,
+          ...evo,
+          botMoney: 400,
+          botIncome: 0,
+          upgradeStage: 0,
+          carriedCraque: null,
+          carriedMesh: null,
+          targetPedestal: null,
+          collectQueue: [],
+          collectTargetPedestal: null,
+          climbingUpper: false,
+          descendingUpper: false,
+          aiState: 'going_to_belt',
+          walkPhase: Math.random() * 6,
+          targetX: 0,
+          targetZ: startZ,
+          decisionTimer: 0.2,
+          stateTimer: 0,
+          collectCooldownTimer: 0
+        });
+      });
+    }
+
+    function botPickTargetPedestal(bot) {
+      if (bot.upgradeStage >= 4) {
+        const freeUpper = bot.upperPeds.find(p => !p.unit);
+        if (freeUpper) return freeUpper;
+      }
+      return bot.peds.find(p => !p.unit) || null;
+    }
+
+    function botPlaceCarriedCraqueAtTarget(bot) {
+      if (!bot.carriedCraque || !bot.targetPedestal) return;
+      const data = bot.carriedCraque;
+      const slot = bot.targetPedestal;
+      bot.carriedCraque = null;
+      bot.targetPedestal = null;
+      bot.climbingUpper = false;
+
+      if (bot.carriedMesh) {
+        bot.mesh.remove(bot.carriedMesh);
+        bot.carriedMesh = null;
+      }
+
+      if (!slot.unit) {
+        const craqueMesh = createCharacterMesh(data.jersey, false, data.hair, null, data.stripe, data.num);
+        craqueMesh.position.set(slot.x, slot.y, slot.z);
+        craqueMesh.scale.set(1.05, 1.05, 1.05);
+        craqueMesh.rotation.y = slot.btnZ > slot.z ? 0 : Math.PI;
+        if (craqueMesh.userData.priceSprite) craqueMesh.userData.priceSprite.visible = false;
+        animateWalkLimbs(craqueMesh, 0, false);
+        scene.add(craqueMesh);
+        slot.unit = { data, mesh: craqueMesh };
+        bot.botIncome += data.income;
+      }
+    }
+
+    function botTryNextUpgrade(bot) {
+      const costs = [WALL_PRICE, ROOF_PRICE, STAIRS_PRICE, UPPER_PED_PRICE, UPPER_WALLS_PRICE, UPPER_ROOF_PRICE];
+      if (bot.upgradeStage >= costs.length) return;
+      const nextCost = costs[bot.upgradeStage];
+      if (bot.botMoney < nextCost) return;
+
+      bot.botMoney -= nextCost;
+      bot.upgradeStage += 1;
+
+      if (bot.upgradeStage === 1) bot.walls1.visible = true;
+      else if (bot.upgradeStage === 2) bot.roof1Solid.visible = true;
+      else if (bot.upgradeStage === 3) {
+        bot.roof1Solid.visible = false;
+        bot.roof1Hole.visible = true;
+        bot.stairs1.visible = true;
+        bot.upperFloor.visible = true;
+      } else if (bot.upgradeStage === 4) bot.upperPedsGroup.visible = true;
+      else if (bot.upgradeStage === 5) bot.walls2.visible = true;
+      else if (bot.upgradeStage === 6) bot.roof2.visible = true;
+    }
+
+    function botBuildCollectCycleQueue(bot) {
+      const upperReady = (bot.upgradeStage >= 3)
+        ? bot.upperPeds.filter(p => p.unit && p.storedMoney >= 1)
+        : [];
+      const lowerReady = bot.peds.filter(p => p.unit && p.storedMoney >= 1);
+
+      const onUpper = bot.upgradeStage >= 3 && bot.mesh.position.y >= bot.upperFloorY - 0.8;
+      if (onUpper) {
+        return [...upperReady, ...lowerReady];
+      }
+      return [...lowerReady, ...upperReady];
+    }
+
+    function updateRivalBots(dt) {
+      if (rivalBots.length === 0) initRivalBots();
+
+      for (const bot of rivalBots) {
+        if (bot.tagSprite) {
+          bot.tagSprite.visible = true;
+        }
+        if (bot.mesh.userData && bot.mesh.userData.ball) {
+          bot.mesh.userData.ball.visible = false;
+        }
+
+        bot.botMoney += (35 + bot.botIncome * 0.5) * dt;
+        botTryNextUpgrade(bot);
+
+        const allBotPeds = [...bot.peds, ...bot.upperPeds];
+        for (const p of allBotPeds) {
+          if (p.btnCooldown > 0) p.btnCooldown -= dt;
+          if (p.unit) {
+            p.storedMoney += p.unit.data.income * dt;
+            p.btnMesh.material.color.setHex(p.storedMoney >= 1 ? 0x22c55e : 0x475569);
+          } else {
+            p.btnMesh.material.color.setHex(0x475569);
+          }
+        }
+
+        bot.stateTimer += dt;
+        bot.decisionTimer -= dt;
+        if (bot.collectCooldownTimer > 0) bot.collectCooldownTimer -= dt;
+
+        // Só reseta estado preso se demorar muito sem progredir, preservando o ciclo normal
+        if (bot.stateTimer > 22) {
+          bot.stateTimer = 0;
+          bot.climbingUpper = false;
+          bot.descendingUpper = false;
+          if (bot.carriedCraque) {
+            bot.targetPedestal = botPickTargetPedestal(bot);
+            bot.aiState = 'placing_at_pedestal';
+          } else if (bot.aiState === 'going_to_collect_btn') {
+            bot.collectTargetPedestal = bot.collectQueue.shift() || null;
+            if (!bot.collectTargetPedestal) {
+              bot.aiState = 'going_to_belt';
+            }
+          } else {
+            bot.aiState = 'going_to_belt';
+          }
+        }
+
+        const onUpper = bot.upgradeStage >= 3 && bot.mesh.position.y >= bot.upperFloorY - 0.8;
+
+        // Se o bot está no 2º andar e o próximo alvo (ou destino) é do 1º andar / esteira:
+        // ele primeiro vai até a escada (ladderX, ladderZ) e desce por ela sem atravessar parede!
+        const wantsLowerLevel = (
+          (!bot.carriedCraque && bot.aiState === 'going_to_belt') ||
+          (!bot.carriedCraque && bot.aiState === 'going_to_collect_btn' && bot.collectTargetPedestal && !bot.collectTargetPedestal.isUpper) ||
+          (bot.carriedCraque && bot.targetPedestal && !bot.targetPedestal.isUpper)
+        );
+
+        if (onUpper && wantsLowerLevel) {
+          bot.climbingUpper = false;
+          const dLadder = Math.hypot(bot.ladderX - bot.mesh.position.x, bot.ladderZ - bot.mesh.position.z);
+          if (dLadder < 1.6) {
+            bot.descendingUpper = true;
+            bot.targetX = bot.ladderX;
+            bot.targetZ = bot.ladderZ;
+          } else {
+            bot.descendingUpper = false;
+            bot.targetX = bot.ladderX;
+            bot.targetZ = bot.ladderZ;
+          }
+        } else {
+          bot.descendingUpper = false;
+
+          // 1) Carregando um jogador
+          if (bot.carriedCraque) {
+            if (!bot.targetPedestal || bot.targetPedestal.unit) {
+              bot.targetPedestal = botPickTargetPedestal(bot);
+            }
+            const slot = bot.targetPedestal;
+            if (!slot) {
+              bot.aiState = 'going_to_collect_btn';
+              bot.collectQueue = botBuildCollectCycleQueue(bot);
+              bot.collectTargetPedestal = bot.collectQueue.shift() || null;
+            } else if (slot.isUpper && bot.upgradeStage >= 3) {
+              if (!onUpper) {
+                const dLadder = Math.hypot(bot.ladderX - bot.mesh.position.x, bot.ladderZ - bot.mesh.position.z);
+                if (dLadder < 1.5) {
+                  bot.climbingUpper = true;
+                } else {
+                  bot.climbingUpper = false;
+                  bot.targetX = bot.ladderX;
+                  bot.targetZ = bot.ladderZ;
+                }
+              } else {
+                bot.climbingUpper = false;
+                bot.targetX = slot.x;
+                bot.targetZ = slot.z;
+                if (Math.hypot(slot.x - bot.mesh.position.x, slot.z - bot.mesh.position.z) < 2.3) {
+                  botPlaceCarriedCraqueAtTarget(bot);
+                  bot.stateTimer = 0;
+                  // Após colocar jogador, só vai coletar se houver dinheiro acumulado suficiente; caso contrário já vai pegar outro na esteira!
+                  const hasEnoughMoneyToCollect = allBotPeds.some(p => p.unit && p.storedMoney >= 30);
+                  if (!botPickTargetPedestal(bot) || hasEnoughMoneyToCollect) {
+                    const q = botBuildCollectCycleQueue(bot);
+                    if (q.length > 0) {
+                      bot.collectQueue = q;
+                      bot.collectTargetPedestal = bot.collectQueue.shift();
+                      bot.aiState = 'going_to_collect_btn';
+                    } else {
+                      bot.aiState = 'going_to_belt';
+                    }
+                  } else {
+                    bot.aiState = 'going_to_belt';
+                  }
+                }
+              }
+            } else {
+              bot.climbingUpper = false;
+              bot.targetX = slot.x;
+              bot.targetZ = slot.z;
+              if (Math.hypot(slot.x - bot.mesh.position.x, slot.z - bot.mesh.position.z) < 2.3) {
+                botPlaceCarriedCraqueAtTarget(bot);
+                bot.stateTimer = 0;
+                const hasEnoughMoneyToCollect = allBotPeds.some(p => p.unit && p.storedMoney >= 30);
+                if (!botPickTargetPedestal(bot) || hasEnoughMoneyToCollect) {
+                  const q = botBuildCollectCycleQueue(bot);
+                  if (q.length > 0) {
+                    bot.collectQueue = q;
+                    bot.collectTargetPedestal = bot.collectQueue.shift();
+                    bot.aiState = 'going_to_collect_btn';
+                  } else {
+                    bot.aiState = 'going_to_belt';
+                  }
+                } else {
+                  bot.aiState = 'going_to_belt';
+                }
+              }
+            }
+          }
+          // 2) Coletando dinheiro de todos os jogadores (andar de cima e de baixo)
+          else if (bot.aiState === 'going_to_collect_btn') {
+            if (!bot.collectTargetPedestal || !bot.collectTargetPedestal.unit || bot.collectTargetPedestal.storedMoney < 1) {
+              bot.collectTargetPedestal = bot.collectQueue.shift() || null;
+            }
+
+            const p = bot.collectTargetPedestal;
+            if (!p || !p.unit || p.storedMoney < 1) {
+              bot.collectTargetPedestal = null;
+              bot.collectQueue = [];
+              bot.collectCooldownTimer = 6.0;
+              bot.stateTimer = 0;
+              bot.aiState = botPickTargetPedestal(bot) ? 'going_to_belt' : 'going_to_collect_btn';
+              if (bot.aiState === 'going_to_collect_btn') {
+                const q = botBuildCollectCycleQueue(bot);
+                if (q.length > 0) {
+                  bot.collectQueue = q;
+                  bot.collectTargetPedestal = bot.collectQueue.shift();
+                } else {
+                  bot.targetX = bot.baseX + 5;
+                  bot.targetZ = bot.baseZ;
+                }
+              }
+            } else if (p.isUpper && bot.upgradeStage >= 3) {
+              if (!onUpper) {
+                const dLadder = Math.hypot(bot.ladderX - bot.mesh.position.x, bot.ladderZ - bot.mesh.position.z);
+                if (dLadder < 1.5) {
+                  bot.climbingUpper = true;
+                } else {
+                  bot.climbingUpper = false;
+                  bot.targetX = bot.ladderX;
+                  bot.targetZ = bot.ladderZ;
+                }
+              } else {
+                bot.climbingUpper = false;
+                bot.targetX = p.btnX;
+                bot.targetZ = p.btnZ;
+                if (Math.hypot(p.btnX - bot.mesh.position.x, p.btnZ - bot.mesh.position.z) < 1.6 && p.btnCooldown <= 0) {
+                  const collected = Math.floor(p.storedMoney);
+                  p.storedMoney -= collected;
+                  bot.botMoney += collected;
+                  p.btnCooldown = 0.4;
+                  bot.collectTargetPedestal = null;
+                  bot.stateTimer = 0;
+                }
+              }
+            } else {
+              bot.climbingUpper = false;
+              bot.targetX = p.btnX;
+              bot.targetZ = p.btnZ;
+              if (Math.hypot(p.btnX - bot.mesh.position.x, p.btnZ - bot.mesh.position.z) < 1.6 && p.btnCooldown <= 0) {
+                const collected = Math.floor(p.storedMoney);
+                p.storedMoney -= collected;
+                bot.botMoney += collected;
+                p.btnCooldown = 0.4;
+                bot.collectTargetPedestal = null;
+                bot.stateTimer = 0;
+              }
+            }
+          }
+          // 3) Indo pegar jogador na esteira (sem interromper o trajeto para ficar voltando toda hora!)
+          else if (bot.aiState === 'going_to_belt') {
+            bot.climbingUpper = false;
+            const freePed = botPickTargetPedestal(bot);
+
+            if (!freePed) {
+              const queue = botBuildCollectCycleQueue(bot);
+              if (queue.length > 0) {
+                bot.collectQueue = queue;
+                bot.collectTargetPedestal = bot.collectQueue.shift();
+                bot.stateTimer = 0;
+                bot.aiState = 'going_to_collect_btn';
+              } else {
+                bot.targetX = bot.baseX + 5;
+                bot.targetZ = bot.baseZ;
+              }
+            } else {
+              let bestBeltIdx = -1;
+              let bestBeltDist = Infinity;
+              for (let i = 0; i < beltUnits.length; i++) {
+                const u = beltUnits[i];
+                if (u.data.price <= bot.botMoney) {
+                  const d = Math.hypot(u.mesh.position.x - bot.mesh.position.x, u.mesh.position.z - bot.mesh.position.z);
+                  if (d < bestBeltDist) {
+                    bestBeltDist = d;
+                    bestBeltIdx = i;
+                  }
+                }
+              }
+
+              if (bestBeltIdx !== -1) {
+                const targetUnit = beltUnits[bestBeltIdx];
+                bot.targetX = targetUnit.mesh.position.x;
+                bot.targetZ = targetUnit.mesh.position.z;
+                if (bestBeltDist < 3.4) {
+                  bot.botMoney -= targetUnit.data.price;
+                  bot.carriedCraque = targetUnit.data;
+                  scene.remove(targetUnit.mesh);
+                  beltUnits.splice(bestBeltIdx, 1);
+
+                  const heldMesh = createCharacterMesh(bot.carriedCraque.jersey, false, bot.carriedCraque.hair, null, bot.carriedCraque.stripe, bot.carriedCraque.num);
+                  heldMesh.position.set(0, 2.75, 0);
+                  heldMesh.scale.set(0.65, 0.65, 0.65);
+                  if (heldMesh.userData.priceSprite) heldMesh.userData.priceSprite.visible = false;
+                  bot.mesh.add(heldMesh);
+                  bot.carriedMesh = heldMesh;
+
+                  bot.targetPedestal = botPickTargetPedestal(bot);
+                  bot.stateTimer = 0;
+                  bot.aiState = 'placing_at_pedestal';
+                }
+              } else if (bot.collectCooldownTimer <= 0) {
+                const queue = botBuildCollectCycleQueue(bot);
+                if (queue.length > 0) {
+                  bot.collectQueue = queue;
+                  bot.collectTargetPedestal = bot.collectQueue.shift();
+                  bot.stateTimer = 0;
+                  bot.aiState = 'going_to_collect_btn';
+                } else {
+                  bot.targetX = 2.5;
+                  bot.targetZ = bot.baseZ;
+                }
+              } else {
+                bot.targetX = 2.5;
+                bot.targetZ = bot.baseZ;
+              }
+            }
+          }
+          // 4) Decisão periódica apenas quando não está a caminho da esteira com vaga livre
+          else if (bot.decisionTimer <= 0) {
+            const freePed = botPickTargetPedestal(bot);
+            if (!freePed) {
+              const queue = botBuildCollectCycleQueue(bot);
+              if (queue.length > 0) {
+                bot.collectQueue = queue;
+                bot.collectTargetPedestal = bot.collectQueue.shift();
+                bot.stateTimer = 0;
+                bot.aiState = 'going_to_collect_btn';
+              }
+            } else {
+              bot.stateTimer = 0;
+              bot.aiState = 'going_to_belt';
+            }
+            bot.decisionTimer = 1.2;
+          }
+        }
+
+        const dx = bot.targetX - bot.mesh.position.x;
+        const dz = bot.targetZ - bot.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        let moving = false;
+        if (dist > 0.35) {
+          moving = true;
+          const spd = 7.4;
+          bot.mesh.position.x += (dx / dist) * spd * dt;
+          bot.mesh.position.z += (dz / dist) * spd * dt;
+          bot.mesh.rotation.y = Math.atan2(dx, dz);
+          bot.walkPhase += dt * 10;
+        }
+
+        if (bot.climbingUpper && bot.upgradeStage >= 3) {
+          moving = true;
+          bot.walkPhase += dt * 10;
+          bot.mesh.position.y = Math.min(bot.upperFloorY, bot.mesh.position.y + 9.5 * dt);
+          if (bot.mesh.position.y >= bot.upperFloorY - 0.02) {
+            bot.climbingUpper = false;
+          }
+        } else if (bot.descendingUpper && bot.upgradeStage >= 3) {
+          moving = true;
+          bot.walkPhase += dt * 10;
+          bot.mesh.position.y = Math.max(BASE_FLOOR_Y, bot.mesh.position.y - 9.5 * dt);
+          if (bot.mesh.position.y <= BASE_FLOOR_Y + 0.02) {
+            bot.mesh.position.y = BASE_FLOOR_Y;
+            bot.descendingUpper = false;
+          }
+        } else {
+          const onBotUpperXZ = (
+            bot.upgradeStage >= 3 &&
+            bot.mesh.position.y >= bot.upperFloorY - 0.8 &&
+            Math.abs(bot.mesh.position.x - bot.baseX) <= BASE_W / 2 + 0.3 &&
+            Math.abs(bot.mesh.position.z - bot.baseZ) <= BASE_D / 2 + 0.3
+          );
+          if (onBotUpperXZ) {
+            bot.mesh.position.y = bot.upperFloorY;
+          } else {
+            bot.mesh.position.y = getGroundHeight(bot.mesh.position.x, bot.mesh.position.z, bot.mesh.position.y);
+          }
+        }
+
+        animateWalkLimbs(bot.mesh, bot.walkPhase, moving);
+      }
+    }
+
+    function updateHUD() {
+      const m = document.getElementById('money-text');
+      const inc = document.getElementById('income-text');
+      const rc = document.getElementById('roster-count');
+      if (m) m.textContent = `R$${Math.floor(money).toLocaleString('pt-BR')}`;
+      if (inc) inc.textContent = `+R$${totalIncome.toLocaleString('pt-BR')}/s`;
+      const occupied = pedestals.filter(p => p.unit !== null).length + upperPedestals.filter(p => p.unit !== null).length;
+      const totalSlots = pedestals.length + upperPedestals.length;
+      if (rc) rc.textContent = `${occupied}/${totalSlots}`;
+
+      const banner = document.getElementById('carrying-banner');
+      const cname = document.getElementById('carrying-name');
+      if (carriedUnit) {
+        banner.classList.remove('hidden');
+        cname.textContent = carriedUnit.data.name;
+      } else {
+        banner.classList.add('hidden');
+      }
+
+      updateActionButtonLabel();
+      updateSellButtonVisibility();
+    }
+
+    function createJerseyTexture(baseHex, stripeHex, numberText) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+
+      const baseColor = '#' + baseHex.toString(16).padStart(6, '0');
+      const stripeColor = '#' + stripeHex.toString(16).padStart(6, '0');
+
+      // Fundo da camisa
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Listras verticais de time
+      ctx.fillStyle = stripeColor;
+      for (let x = 24; x < 256; x += 64) {
+        ctx.fillRect(x, 0, 28, 256);
+      }
+
+      // Gola em V branca
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(88, 0);
+      ctx.lineTo(128, 42);
+      ctx.lineTo(168, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      // Barra inferior branca
+      ctx.fillRect(0, 236, 256, 20);
+
+      // Escudo do time no peito
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(178, 72, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Número da camisa
+      if (numberText) {
+        ctx.font = 'bold 92px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 8;
+        ctx.strokeStyle = '#0f172a';
+        ctx.strokeText(numberText, 128, 152);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(numberText, 128, 152);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      return tex;
+    }
+
+    function createSoccerBallTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, 256, 128);
+
+      // Pentágonos/gomos pretos estilizados
+      ctx.fillStyle = '#0f172a';
+      const spots = [
+        [32, 32], [96, 32], [160, 32], [224, 32],
+        [64, 96], [128, 96], [192, 96], [0, 96], [256, 96]
+      ];
+      spots.forEach(([cx, cy]) => {
+        ctx.beginPath();
+        for (let i = 0; i < 5; i++) {
+          const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+          const x = cx + Math.cos(a) * 18;
+          const y = cy + Math.sin(a) * 18;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      // Linhas de costura
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 64);
+      ctx.lineTo(256, 64);
+      ctx.stroke();
+
+      return new THREE.CanvasTexture(canvas);
+    }
+    const SOCCER_BALL_TEXTURE = createSoccerBallTexture();
+
+    function createCycloneShirtTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+
+      // Camisa branca limpa
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Estampa traseira estilo escudo Cyclone International (visível na parte traseira da caixa/costas)
+      const cx = 256;
+      const cy = 265;
+
+      function traceShieldPath(scale) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 135 * scale);
+        ctx.bezierCurveTo(cx + 95 * scale, cy - 135 * scale, cx + 135 * scale, cy - 95 * scale, cx + 130 * scale, cy - 10 * scale);
+        ctx.bezierCurveTo(cx + 125 * scale, cy + 75 * scale, cx + 65 * scale, cy + 125 * scale, cx, cy + 150 * scale);
+        ctx.bezierCurveTo(cx - 65 * scale, cy + 125 * scale, cx - 125 * scale, cy + 75 * scale, cx - 130 * scale, cy - 10 * scale);
+        ctx.bezierCurveTo(cx - 135 * scale, cy - 95 * scale, cx - 95 * scale, cy - 135 * scale, cx, cy - 135 * scale);
+        ctx.closePath();
+      }
+
+      // Borda externa escura e vermelha
+      traceShieldPath(1.0);
+      ctx.fillStyle = '#1e293b';
+      ctx.fill();
+      ctx.lineWidth = 8;
+      ctx.strokeStyle = '#dc2626';
+      ctx.stroke();
+
+      // Moldura interna clara/avermelhada
+      traceShieldPath(0.88);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#f87171';
+      ctx.stroke();
+
+      // Fundo interno quadriculado/texturizado
+      ctx.save();
+      traceShieldPath(0.84);
+      ctx.clip();
+      ctx.fillStyle = '#27303f';
+      ctx.fillRect(0, 0, 512, 512);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)';
+      for (let gx = 100; gx < 412; gx += 12) {
+        for (let gy = 110; gy < 420; gy += 12) {
+          ctx.fillRect(gx, gy, 5, 5);
+        }
+      }
+
+      // Arco superior com "CYCLONE"
+      ctx.font = 'italic 900 34px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 5;
+      ctx.strokeText('CYCLONE', cx, cy - 58);
+      ctx.fillText('CYCLONE', cx, cy - 58);
+
+      // Emblema central arredondado com ícone geométrico
+      ctx.fillStyle = '#0f172a';
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(cx - 64, cy - 30, 128, 66, 20);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = '#fecdd3';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 32, cy + 8);
+      ctx.lineTo(cx - 32, cy - 10);
+      ctx.lineTo(cx + 12, cy - 10);
+      ctx.lineTo(cx + 12, cy + 4);
+      ctx.moveTo(cx + 32, cy - 6);
+      ctx.lineTo(cx + 32, cy + 12);
+      ctx.lineTo(cx - 12, cy + 12);
+      ctx.lineTo(cx - 12, cy - 2);
+      ctx.stroke();
+
+      // Números laterais 19 e 84
+      ctx.font = 'bold 16px system-ui, sans-serif';
+      ctx.fillStyle = '#fca5a5';
+      ctx.fillText('19', cx - 84, cy + 4);
+      ctx.fillText('84', cx + 84, cy + 4);
+
+      // Texto inferior "INTERNATIONAL"
+      ctx.font = '900 22px system-ui, sans-serif';
+      ctx.fillStyle = '#f87171';
+      ctx.fillText('INTERNATIONAL', cx, cy + 68);
+      ctx.restore();
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    function createSeawayShortsTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+
+      // Fundo preto base da bermuda
+      ctx.fillStyle = '#090d16';
+      ctx.fillRect(0, 0, 512, 256);
+
+      function drawLeafCluster(cx, cy, radius, angle, palette) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        const leafCount = 7;
+        for (let i = 0; i < leafCount; i++) {
+          const a = (i / leafCount) * Math.PI * 2;
+          ctx.save();
+          ctx.rotate(a);
+          const grad = ctx.createLinearGradient(0, 0, radius, 0);
+          grad.addColorStop(0, palette[0]);
+          grad.addColorStop(0.6, palette[1]);
+          grad.addColorStop(1, palette[2]);
+          ctx.fillStyle = grad;
+
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(radius * 0.45, -radius * 0.28, radius, 0);
+          ctx.quadraticCurveTo(radius * 0.45, radius * 0.28, 0, 0);
+          ctx.fill();
+
+          // Nervura central da folha
+          ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(2, 0);
+          ctx.lineTo(radius * 0.88, 0);
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      const redPalette = ['#7f1d1d', '#dc2626', '#ef4444'];
+      const greyPalette = ['#1e293b', '#94a3b8', '#e2e8f0'];
+
+      // Parte superior: folhagens vermelhas marcantes sobre preto
+      drawLeafCluster(70, 52, 68, 0.3, redPalette);
+      drawLeafCluster(195, 44, 74, 1.1, redPalette);
+      drawLeafCluster(325, 55, 70, 2.2, redPalette);
+      drawLeafCluster(445, 48, 66, 0.8, redPalette);
+      drawLeafCluster(130, 102, 58, 1.8, redPalette);
+      drawLeafCluster(390, 98, 60, 2.7, redPalette);
+
+      // Parte inferior / laterais: folhagens cinzentas e brancas sobre preto
+      drawLeafCluster(65, 195, 72, 0.5, greyPalette);
+      drawLeafCluster(185, 205, 76, 1.5, greyPalette);
+      drawLeafCluster(320, 198, 74, 2.4, greyPalette);
+      drawLeafCluster(445, 200, 70, 1.0, greyPalette);
+      drawLeafCluster(256, 155, 65, 0.2, greyPalette);
+
+      // Botões frontais prateados no cós
+      ctx.fillStyle = '#e2e8f0';
+      ctx.beginPath();
+      ctx.arc(256, 18, 5, 0, Math.PI * 2);
+      ctx.arc(256, 36, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Logo vertical "SEAWAY" em branco à direita com símbolo no topo
+      ctx.save();
+      ctx.translate(365, 148);
+      ctx.rotate(-Math.PI / 2);
+
+      // Símbolo geométrico acima/ao lado do nome
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(-92, -16);
+      ctx.lineTo(-76, 0);
+      ctx.lineTo(-92, 16);
+      ctx.lineTo(-102, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.font = 'italic 900 44px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+      ctx.strokeText('SEAWAY', 18, 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText('SEAWAY', 18, 2);
+      ctx.restore();
+
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    const CYCLONE_SHIRT_TEX = createCycloneShirtTexture();
+    const SEAWAY_SHORTS_TEX = createSeawayShortsTexture();
+
+    function createCasualPlayerMesh(hairColor = 0x3b2314) {
+      const g = new THREE.Group();
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.6 });
+      const redShirtMat = new THREE.MeshStandardMaterial({ map: CYCLONE_SHIRT_TEX, roughness: 0.65 });
+      const sleeveShirtMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+      const seawayMat = new THREE.MeshStandardMaterial({ map: SEAWAY_SHORTS_TEX, roughness: 0.75 });
+      const jeansLegMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.75 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.7 });
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+
+      // Camisa Cyclone vermelha
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.55), redShirtMat);
+      body.position.y = 1.45;
+      g.add(body);
+
+      const leftArmPivot = new THREE.Group();
+      leftArmPivot.position.set(-0.6, 1.88, 0);
+      const lSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.34), sleeveShirtMat);
+      lSleeve.position.y = -0.17;
+      const lForearm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 0.28), skinMat);
+      lForearm.position.y = -0.54;
+      leftArmPivot.add(lSleeve, lForearm);
+      g.add(leftArmPivot);
+
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(0.6, 1.88, 0);
+      const rSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.34), sleeveShirtMat);
+      rSleeve.position.y = -0.17;
+      const rForearm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 0.28), skinMat);
+      rForearm.position.y = -0.54;
+      rightArmPivot.add(rSleeve, rForearm);
+      g.add(rightArmPivot);
+
+      // Short da Seaway + pernas em jeans
+      const hips = new THREE.Mesh(new THREE.BoxGeometry(0.88, 0.44, 0.54), seawayMat);
+      hips.position.y = 0.78;
+      g.add(hips);
+
+      const leftLegPivot = new THREE.Group();
+      leftLegPivot.position.set(-0.24, 0.62, 0);
+      const lLeg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.48, 0.34), jeansLegMat);
+      lLeg.position.y = -0.24;
+      const lShoe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.44), shoeMat);
+      lShoe.position.set(0, -0.54, 0.06);
+      leftLegPivot.add(lLeg, lShoe);
+      g.add(leftLegPivot);
+
+      const rightLegPivot = new THREE.Group();
+      rightLegPivot.position.set(0.24, 0.62, 0);
+      const rLeg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.48, 0.34), jeansLegMat);
+      rLeg.position.y = -0.24;
+      const rShoe = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.44), shoeMat);
+      rShoe.position.set(0, -0.54, 0.06);
+      rightLegPivot.add(rLeg, rShoe);
+      g.add(rightLegPivot);
+
+      // Cabeça
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), skinMat);
+      head.position.y = 2.3;
+      g.add(head);
+
+      const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.22, 0.66), hairMat);
+      hairTop.position.set(0, 2.58, -0.01);
+      g.add(hairTop);
+
+      const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.42, 0.18), hairMat);
+      hairBack.position.set(0, 2.35, -0.26);
+      g.add(hairBack);
+
+      const hairFront = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.12, 0.1), hairMat);
+      hairFront.position.set(0, 2.5, 0.29);
+      g.add(hairFront);
+
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+      const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      [-0.14, 0.14].forEach(ex => {
+        const eyeBg = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.14), whiteMat);
+        eyeBg.position.set(ex, 2.33, 0.312);
+        g.add(eyeBg);
+
+        const pupil = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.08), eyeMat);
+        pupil.position.set(ex, 2.33, 0.315);
+        g.add(pupil);
+
+        const brow = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.04), hairMat);
+        brow.position.set(ex, 2.43, 0.315);
+        g.add(brow);
+      });
+
+      const mouth = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.22, 0.05),
+        new THREE.MeshBasicMaterial({ color: 0x991b1b })
+      );
+      mouth.position.set(0, 2.15, 0.315);
+      g.add(mouth);
+
+      // Óculos escuro estiloso
+      const glassesMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.15, metalness: 0.75 });
+      const lensMat = new THREE.MeshStandardMaterial({ color: 0x020617, roughness: 0.05, metalness: 0.9 });
+      const leftLens = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.15, 0.05), lensMat);
+      leftLens.position.set(-0.15, 2.34, 0.335);
+      const rightLens = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.15, 0.05), lensMat);
+      rightLens.position.set(0.15, 2.34, 0.335);
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.05, 0.05), glassesMat);
+      bridge.position.set(0, 2.35, 0.335);
+      const leftTemple = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.56), glassesMat);
+      leftTemple.position.set(-0.29, 2.35, 0.06);
+      const rightTemple = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.56), glassesMat);
+      rightTemple.position.set(0.29, 2.35, 0.06);
+      g.add(leftLens, rightLens, bridge, leftTemple, rightTemple);
+
+      // Corrente dourada bem amarela no pescoço e peito
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xfacc15,
+        emissiveIntensity: 0.28,
+        metalness: 0.35,
+        roughness: 0.25
+      });
+      const chainNeck = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.042, 12, 28), goldMat);
+      chainNeck.rotation.x = Math.PI / 2 - 0.15;
+      chainNeck.position.set(0, 1.94, 0.05);
+
+      const chainFront = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.06, 0.06), goldMat);
+      chainFront.position.set(0, 1.84, 0.305);
+
+      const chainDropLeft = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.05), goldMat);
+      chainDropLeft.position.set(-0.21, 1.89, 0.295);
+      chainDropLeft.rotation.z = -0.15;
+
+      const chainDropRight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.05), goldMat);
+      chainDropRight.position.set(0.21, 1.89, 0.295);
+      chainDropRight.rotation.z = 0.15;
+
+      const pendant = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), goldMat);
+      pendant.position.set(0, 1.74, 0.32);
+      g.add(chainNeck, chainFront, chainDropLeft, chainDropRight, pendant);
+
+      // Relógio de pulso detalhado no braço esquerdo (pulseira, caixa, mostrador e ponteiros)
+      const watchStrap = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.08, 0.32), goldMat);
+      watchStrap.position.set(0, -0.67, 0);
+      const watchCase = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.18), goldMat);
+      watchCase.position.set(0, -0.67, 0.15);
+      const watchDial = new THREE.Mesh(
+        new THREE.BoxGeometry(0.14, 0.1, 0.03),
+        new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+      );
+      watchDial.position.set(0, -0.67, 0.242);
+      const handMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+      const hourHand = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.055, 0.02), handMat);
+      hourHand.position.set(0.015, -0.655, 0.256);
+      hourHand.rotation.z = -0.5;
+      const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.018, 0.02), handMat);
+      minHand.position.set(0.025, -0.675, 0.256);
+      leftArmPivot.add(watchStrap, watchCase, watchDial, hourHand, minHand);
+
+      g.userData.limbs = { leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot, body, head };
+      return g;
+    }
+
+    function createCharacterMesh(jerseyColor, hasBall = true, hairColor = 0x1f2937, priceTag = null, stripeColor = 0xffffff, jerseyNum = '10') {
+      const g = new THREE.Group();
+      const skinMat = new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.6 });
+      const jerseyMat = new THREE.MeshStandardMaterial({ color: jerseyColor, roughness: 0.45 });
+      const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.7 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x111827 });
+
+      const bodyJerseyMat = new THREE.MeshStandardMaterial({
+        map: createJerseyTexture(jerseyColor, stripeColor, jerseyNum),
+        roughness: 0.45
+      });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.55), bodyJerseyMat);
+      body.position.y = 1.45;
+      g.add(body);
+
+      const leftArmPivot = new THREE.Group();
+      leftArmPivot.position.set(-0.6, 1.88, 0);
+      const lSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.34), jerseyMat);
+      lSleeve.position.y = -0.17;
+      const lForearm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 0.28), skinMat);
+      lForearm.position.y = -0.54;
+      leftArmPivot.add(lSleeve, lForearm);
+      g.add(leftArmPivot);
+
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(0.6, 1.88, 0);
+      const rSleeve = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.34, 0.34), jerseyMat);
+      rSleeve.position.y = -0.17;
+      const rForearm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.46, 0.28), skinMat);
+      rForearm.position.y = -0.54;
+      rightArmPivot.add(rSleeve, rForearm);
+      g.add(rightArmPivot);
+
+      const shorts = new THREE.Mesh(
+        new THREE.BoxGeometry(0.86, 0.42, 0.52),
+        new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 })
+      );
+      shorts.position.y = 0.78;
+      g.add(shorts);
+
+      const leftLegPivot = new THREE.Group();
+      leftLegPivot.position.set(-0.24, 0.62, 0);
+      const lLeg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.48, 0.32), skinMat);
+      lLeg.position.y = -0.24;
+      const lBoot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 0.42), darkMat);
+      lBoot.position.set(0, -0.54, 0.06);
+      leftLegPivot.add(lLeg, lBoot);
+      g.add(leftLegPivot);
+
+      const rightLegPivot = new THREE.Group();
+      rightLegPivot.position.set(0.24, 0.62, 0);
+      const rLeg = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.48, 0.32), skinMat);
+      rLeg.position.y = -0.24;
+      const rBoot = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.16, 0.42), darkMat);
+      rBoot.position.set(0, -0.54, 0.06);
+      rightLegPivot.add(rLeg, rBoot);
+      g.add(rightLegPivot);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.62, 0.62), skinMat);
+      head.position.y = 2.3;
+      g.add(head);
+
+      const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.22, 0.66), hairMat);
+      hairTop.position.set(0, 2.58, -0.01);
+      g.add(hairTop);
+
+      const hairBack = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.42, 0.18), hairMat);
+      hairBack.position.set(0, 2.35, -0.26);
+      g.add(hairBack);
+
+      const hairFront = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.12, 0.1), hairMat);
+      hairFront.position.set(0, 2.5, 0.29);
+      g.add(hairFront);
+
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+      const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      [-0.14, 0.14].forEach(ex => {
+        const eyeBg = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.14), whiteMat);
+        eyeBg.position.set(ex, 2.33, 0.312);
+        g.add(eyeBg);
+
+        const pupil = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 0.08), eyeMat);
+        pupil.position.set(ex, 2.33, 0.315);
+        g.add(pupil);
+
+        const brow = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.04), hairMat);
+        brow.position.set(ex, 2.43, 0.315);
+        g.add(brow);
+      });
+
+      const mouth = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.22, 0.05),
+        new THREE.MeshBasicMaterial({ color: 0x991b1b })
+      );
+      mouth.position.set(0, 2.15, 0.315);
+      g.add(mouth);
+
+      if (hasBall) {
+        const ball = new THREE.Mesh(
+          new THREE.SphereGeometry(0.28, 16, 16),
+          new THREE.MeshStandardMaterial({ map: SOCCER_BALL_TEXTURE, roughness: 0.35 })
+        );
+        ball.position.set(0.75, 0.42, 0.25);
+          g.add(ball);
+        g.userData.ball = ball;
+      }
+
+      let priceSprite = null;
+      if (priceTag !== null) {
+        priceSprite = createLabelSprite(`R$${priceTag}`, '#38bdf8', '#fde047', 2.2, 0.82);
+        priceSprite.position.set(0, 3.35, 0);
+        g.add(priceSprite);
+      }
+
+      g.userData.limbs = { leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot, body, head };
+      g.userData.priceSprite = priceSprite;
+      return g;
+    }
+
+    function animateWalkLimbs(mesh, phase, isMoving) {
+      const limbs = mesh && mesh.userData && mesh.userData.limbs;
+      if (!limbs) return;
+      if (isMoving) {
+        const swing = Math.sin(phase) * 0.72;
+        const bob = Math.abs(Math.cos(phase)) * 0.08;
+        limbs.leftLegPivot.rotation.x = swing;
+        limbs.rightLegPivot.rotation.x = -swing;
+        limbs.leftArmPivot.rotation.x = -swing * 0.85;
+        limbs.rightArmPivot.rotation.x = swing * 0.85;
+        limbs.body.position.y = 1.45 + bob;
+        limbs.head.position.y = 2.3 + bob;
+      } else {
+        limbs.leftLegPivot.rotation.x = 0;
+        limbs.rightLegPivot.rotation.x = 0;
+        limbs.leftArmPivot.rotation.x = 0;
+        limbs.rightArmPivot.rotation.x = 0;
+        limbs.body.position.y = 1.45;
+        limbs.head.position.y = 2.3;
+      }
+    }
+
+    const LADDER_POS_X = BASE_POS.x + BASE_W / 2 - 1.45;
+    const LADDER_POS_Z = BASE_POS.z + BASE_D / 2 - 0.55;
+
+    function isInsideRoofHole(x, z, margin = 0.15) {
+      const holeMinX = LADDER_POS_X - 1.15 + margin;
+      const holeMaxX = LADDER_POS_X + 1.15 - margin;
+      const holeMinZ = LADDER_POS_Z - 1.15 + margin;
+      const holeMaxZ = LADDER_POS_Z + 1.15 - margin;
+      return x > holeMinX && x < holeMaxX && z > holeMinZ && z < holeMaxZ;
+    }
+
+    function getGroundHeight(x, z, currentY = null) {
+      const upperY = WALL_H + 0.2 + 0.225 + 0.20;
+      if (stairsPurchased) {
+        const inBaseXZ = (
+          x >= BASE_POS.x - BASE_W / 2 - 0.4 &&
+          x <= BASE_POS.x + BASE_W / 2 + 0.4 &&
+          z >= BASE_POS.z - BASE_D / 2 - 0.4 &&
+          z <= BASE_POS.z + BASE_D / 2 + 0.4
+        );
+
+        const inHole = isInsideRoofHole(x, z, 0.15);
+        const isAtUpperLevel = currentY !== null && currentY >= upperY - 0.8;
+
+        // Se estiver no andar de cima: fica no andar de cima, exceto dentro do buraco
+        if (inBaseXZ && isAtUpperLevel) {
+          if (inHole) {
+            return BASE_FLOOR_Y;
+          }
+          return upperY;
+        }
+      }
+      if (Math.abs(x) <= BELT_WIDTH / 2 + 0.2 && Math.abs(z) <= BELT_LENGTH / 2) {
+        return BELT_TOP_Y;
+      }
+      for (const b of allBases) {
+        if (x >= b.x - BASE_W / 2 && x <= b.x + BASE_W / 2 && z >= b.z - BASE_D / 2 && z <= b.z + BASE_D / 2) {
+          return BASE_FLOOR_Y;
+        }
+      }
+      return 0;
+    }
+
+    function resolveSingleBoxWallCollision(prevX, prevZ, nextX, nextZ, cx, cz, w, d, blockFront, blockBack, blockNorth, blockSouth) {
+      const r = 0.65;
+      const minX = cx - w / 2;
+      const maxX = cx + w / 2;
+      const minZ = cz - d / 2;
+      const maxZ = cz + d / 2;
+
+      let x = nextX;
+      let z = nextZ;
+
+      const wasInside = prevX > minX && prevX < maxX && prevZ > minZ && prevZ < maxZ;
+
+      if (z >= minZ - r && z <= maxZ + r) {
+        if (wasInside) {
+          if (blockBack && x > maxX - r) x = maxX - r;
+          if (blockFront && x < minX + r) x = minX + r;
+        } else {
+          if (blockBack && prevX >= maxX && x < maxX + r) x = maxX + r;
+          if (blockFront && prevX <= minX && x > minX - r) x = minX - r;
+        }
+      }
+
+      if (x >= minX - r && x <= maxX + r) {
+        if (wasInside) {
+          if (blockNorth && z < minZ + r) z = minZ + r;
+        } else {
+          if (blockNorth && prevZ <= minZ && z > minZ - r) z = minZ - r;
+        }
+      }
+
+      if (x >= minX - r && x <= maxX + r) {
+        if (wasInside) {
+          if (blockSouth && z > maxZ - r) z = maxZ - r;
+        } else {
+          if (blockSouth && prevZ >= maxZ && z < maxZ + r) z = maxZ + r;
+        }
+      }
+
+      return { x, z };
+    }
+
+    function resolveBaseWallCollisions(prevX, prevZ, nextX, nextZ) {
+      const upperY = WALL_H + 0.2 + 0.225 + 0.20;
+      const onUpperFloor = stairsPurchased && playerMesh && playerMesh.position.y >= upperY - 0.8;
+
+      let x = nextX;
+      let z = nextZ;
+
+      // Colisão na sua base
+      const hasPlayerWalls = wallsPurchased || (onUpperFloor && upperWallsPurchased);
+      if (hasPlayerWalls) {
+        const resPlayer = resolveSingleBoxWallCollision(
+          prevX, prevZ, x, z,
+          BASE_POS.x, BASE_POS.z, BASE_W, BASE_D,
+          onUpperFloor && upperWallsPurchased,
+          true,
+          true,
+          true
+        );
+        x = resPlayer.x;
+        z = resPlayer.z;
+      }
+
+      // Colisão nas bases dos bots: apenas a parede de trás bloqueia, mantendo a entrada frontal livre
+      if (typeof rivalBots !== 'undefined' && Array.isArray(rivalBots)) {
+        for (const bot of rivalBots) {
+          const botOnUpper = bot.upgradeStage >= 3 && playerMesh && playerMesh.position.y >= upperY - 0.8;
+          const botHas1Walls = bot.upgradeStage >= 1;
+          const botHas2Walls = bot.upgradeStage >= 5;
+          if ((botHas1Walls && !botOnUpper) || (botHas2Walls && botOnUpper)) {
+            const isLeftBase = bot.baseX < 0;
+            const resBot = resolveSingleBoxWallCollision(
+              prevX, prevZ, x, z,
+              bot.baseX, bot.baseZ, BASE_W, BASE_D,
+              !isLeftBase,
+              isLeftBase,
+              false,
+              false
+            );
+            x = resBot.x;
+            z = resBot.z;
+          }
+        }
+      }
+
+      return { x, z };
+    }
+
+    function createBaseFloor(bx, bz, isPlayerBase) {
+      const floorColor = isPlayerBase ? 0x64748b : 0x475569;
+      const floor = new THREE.Mesh(
+        new THREE.BoxGeometry(BASE_W, BASE_FLOOR_Y, BASE_D),
+        new THREE.MeshStandardMaterial({ color: floorColor, roughness: 0.65 })
+      );
+      floor.position.set(bx, BASE_FLOOR_Y / 2, bz);
+      scene.add(floor);
+      allBases.push({ x: bx, z: bz, isPlayerBase });
+
+      if (!isPlayerBase) {
+        const zOffsets = [-7.5, 7.5];
+        for (const zo of zOffsets) {
+          for (let i = 0; i < 5; i++) {
+            const px = bx - 10 + i * 5;
+            const pz = bz + zo;
+            const pedMesh = new THREE.Mesh(
+              new THREE.CylinderGeometry(1.7, 2.0, 0.5, 16),
+              new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4, roughness: 0.4 })
+            );
+            pedMesh.position.set(px, BASE_FLOOR_Y + 0.25, pz);
+                  scene.add(pedMesh);
+          }
+        }
+      }
+    }
+
+    function initThree() {
+      scene = new THREE.Scene();
+      // Céu Azul
+      scene.background = new THREE.Color(0x38bdf8);
+      scene.fog = new THREE.Fog(0x7dd3fc, 85, 220);
+
+      camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 350);
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.getElementById('game-container').appendChild(renderer.domElement);
+
+      const ambient = new THREE.AmbientLight(0xffffff, 1.0);
+      scene.add(ambient);
+
+      const grass = new THREE.Mesh(
+        new THREE.PlaneGeometry(130, 130),
+        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.9 })
+      );
+      grass.rotation.x = -Math.PI / 2;
+      scene.add(grass);
+
+      for (let i = -50; i <= 50; i += 20) {
+        const stripe = new THREE.Mesh(
+          new THREE.PlaneGeometry(10, 126),
+          new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.9 })
+        );
+        stripe.rotation.x = -Math.PI / 2;
+        stripe.position.set(i, 0.01, 0);
+        scene.add(stripe);
+      }
+
+      const belt = new THREE.Mesh(
+        new THREE.BoxGeometry(BELT_WIDTH, BELT_THICKNESS, BELT_LENGTH),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+      );
+      belt.position.set(0, BELT_THICKNESS / 2, 0);
+      scene.add(belt);
+
+      [-BELT_WIDTH / 2 - 0.18, BELT_WIDTH / 2 + 0.18].forEach(x => {
+        const rail = new THREE.Mesh(
+          new THREE.BoxGeometry(0.36, 0.14, BELT_LENGTH),
+          new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.3, roughness: 0.4 })
+        );
+        rail.position.set(x, 0.07, 0);
+        scene.add(rail);
+      });
+
+      const tunnelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a });
+      const tunnelStart = new THREE.Mesh(new THREE.BoxGeometry(BELT_WIDTH + 1.8, 4.5, 4), tunnelMat);
+      tunnelStart.position.set(0, 2.25, -BELT_LENGTH / 2);
+      scene.add(tunnelStart);
+
+      const tunnelEnd = new THREE.Mesh(new THREE.BoxGeometry(BELT_WIDTH + 1.8, 4.5, 4), tunnelMat);
+      tunnelEnd.position.set(0, 2.25, BELT_LENGTH / 2);
+      scene.add(tunnelEnd);
+
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.8 });
+      const wallSpecs = [
+        [0, 6, -64, 130, 12, 4],
+        [0, 6, 64, 130, 12, 4],
+        [-64, 6, 0, 4, 12, 130],
+        [64, 6, 0, 4, 12, 130]
+      ];
+      wallSpecs.forEach(([x, y, z, w, h, d]) => {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMat);
+        wall.position.set(x, y, z);
+        scene.add(wall);
+      });
+
+      // 3 bases de cada lado do mapa
+      const baseZList = [-30, 0, 30];
+      for (const bz of baseZList) {
+        createBaseFloor(-34, bz, false);
+        createBaseFloor(34, bz, bz === 0);
+      }
+
+      // Paredes mais altas da sua base (começam ocultas até comprar por R$1000)
+      playerBaseWallsGroup = new THREE.Group();
+      const baseWallMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.6, metalness: 0.1 });
+      const wallT = 0.7;
+
+      // Janelas reais (com vazado na parede para ver o lado de fora)
+      const windowFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4, metalness: 0.5 });
+      const windowGlassMat = new THREE.MeshStandardMaterial({
+        color: 0xbae6fd,
+        roughness: 0.08,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false
+      });
+
+      const winBottom = 3.0;
+      const winTop = 5.6;
+      const winH = winTop - winBottom;
+
+      // Helper para criar parede com furos de janela
+      function addBackWallWithWindows() {
+        const x = BASE_POS.x + BASE_W / 2;
+        const bottom = new THREE.Mesh(new THREE.BoxGeometry(wallT, winBottom, BASE_D + wallT), baseWallMat);
+        bottom.position.set(x, winBottom / 2, BASE_POS.z);
+        bottom.castShadow = true;
+        bottom.receiveShadow = true;
+        playerBaseWallsGroup.add(bottom);
+
+        const topH = WALL_H - winTop;
+        const top = new THREE.Mesh(new THREE.BoxGeometry(wallT, topH, BASE_D + wallT), baseWallMat);
+        top.position.set(x, winTop + topH / 2, BASE_POS.z);
+        top.castShadow = true;
+        top.receiveShadow = true;
+        playerBaseWallsGroup.add(top);
+
+        // Pilares entre as janelas (-6, 0, 6 com largura 3.2 cada)
+        const pillarRanges = [
+          [-BASE_D / 2 - wallT / 2, -7.6],
+          [-4.4, -1.6],
+          [1.6, 4.4],
+          [7.6, BASE_D / 2 + wallT / 2]
+        ];
+        pillarRanges.forEach(([z1, z2]) => {
+          const pW = z2 - z1;
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(wallT, winH, pW), baseWallMat);
+          pillar.position.set(x, winBottom + winH / 2, BASE_POS.z + (z1 + z2) / 2);
+          pillar.castShadow = true;
+          pillar.receiveShadow = true;
+          playerBaseWallsGroup.add(pillar);
+        });
+
+        // Moldura e vidro transparente nas aberturas
+        [-6, 0, 6].forEach(wz => {
+          const glass = new THREE.Mesh(new THREE.BoxGeometry(0.08, winH, 3.2), windowGlassMat);
+          glass.position.set(x, winBottom + winH / 2, BASE_POS.z + wz);
+          playerBaseWallsGroup.add(glass);
+
+          const sill = new THREE.Mesh(new THREE.BoxGeometry(wallT + 0.16, 0.16, 3.4), windowFrameMat);
+          sill.position.set(x, winBottom, BASE_POS.z + wz);
+          playerBaseWallsGroup.add(sill);
+
+          const lintel = new THREE.Mesh(new THREE.BoxGeometry(wallT + 0.16, 0.16, 3.4), windowFrameMat);
+          lintel.position.set(x, winTop, BASE_POS.z + wz);
+          playerBaseWallsGroup.add(lintel);
+        });
+      }
+
+      function addSideWallWithWindows(dz) {
+        const z = BASE_POS.z + dz;
+        const bottom = new THREE.Mesh(new THREE.BoxGeometry(BASE_W, winBottom, wallT), baseWallMat);
+        bottom.position.set(BASE_POS.x, winBottom / 2, z);
+        bottom.castShadow = true;
+        bottom.receiveShadow = true;
+        playerBaseWallsGroup.add(bottom);
+
+        const topH = WALL_H - winTop;
+        const top = new THREE.Mesh(new THREE.BoxGeometry(BASE_W, topH, wallT), baseWallMat);
+        top.position.set(BASE_POS.x, winTop + topH / 2, z);
+        top.castShadow = true;
+        top.receiveShadow = true;
+        playerBaseWallsGroup.add(top);
+
+        // Pilares entre as janelas (-8, 0, 8 com largura 3.8 cada)
+        const pillarRanges = [
+          [-BASE_W / 2, -9.9],
+          [-6.1, -1.9],
+          [1.9, 6.1],
+          [9.9, BASE_W / 2]
+        ];
+        pillarRanges.forEach(([x1, x2]) => {
+          const pW = x2 - x1;
+          const pillar = new THREE.Mesh(new THREE.BoxGeometry(pW, winH, wallT), baseWallMat);
+          pillar.position.set(BASE_POS.x + (x1 + x2) / 2, winBottom + winH / 2, z);
+          pillar.castShadow = true;
+          pillar.receiveShadow = true;
+          playerBaseWallsGroup.add(pillar);
+        });
+
+        [-8, 0, 8].forEach(wx => {
+          const glass = new THREE.Mesh(new THREE.BoxGeometry(3.8, winH, 0.08), windowGlassMat);
+          glass.position.set(BASE_POS.x + wx, winBottom + winH / 2, z);
+          playerBaseWallsGroup.add(glass);
+
+          const sill = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.16, wallT + 0.16), windowFrameMat);
+          sill.position.set(BASE_POS.x + wx, winBottom, z);
+          playerBaseWallsGroup.add(sill);
+
+          const lintel = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.16, wallT + 0.16), windowFrameMat);
+          lintel.position.set(BASE_POS.x + wx, winTop, z);
+          playerBaseWallsGroup.add(lintel);
+        });
+      }
+
+      addBackWallWithWindows();
+      addSideWallWithWindows(-BASE_D / 2);
+      addSideWallWithWindows(BASE_D / 2);
+
+      playerBaseWallsGroup.visible = false;
+      scene.add(playerBaseWallsGroup);
+
+      // Teto da sua base: inteiro enquanto escadas não foram compradas, e com buraco quando escadas forem compradas
+      playerBaseRoofMesh = new THREE.Group();
+      playerSolidRoofGroup = new THREE.Group();
+      playerHoleRoofGroup = new THREE.Group();
+
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.5, metalness: 0.15, side: THREE.DoubleSide });
+      const roofY = WALL_H + 0.2;
+      const roofH = 0.45;
+      const roofMinX = BASE_POS.x - BASE_W / 2 - 0.4;
+      const roofMaxX = BASE_POS.x + BASE_W / 2 + 0.4;
+      const roofMinZ = BASE_POS.z - BASE_D / 2 - 0.4;
+      const roofMaxZ = BASE_POS.z + BASE_D / 2 + 0.4;
+
+      // Teto sólido (sem buraco)
+      const solidRoofMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(roofMaxX - roofMinX, roofH, roofMaxZ - roofMinZ),
+        roofMat
+      );
+      solidRoofMesh.position.set(BASE_POS.x, roofY, BASE_POS.z);
+      playerSolidRoofGroup.add(solidRoofMesh);
+
+      const ceilingLightMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
+      [-8, 0, 8].forEach(lx => {
+        [-5, 5].forEach(lz => {
+          const fixture = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.16, 1.4), ceilingLightMat);
+          fixture.position.set(BASE_POS.x + lx, roofY - 0.25, BASE_POS.z + lz);
+          playerSolidRoofGroup.add(fixture);
+        });
+      });
+
+      // Teto com buraco bem pequeno lá no canto encostado na parede do outro lado (+Z)
+      const ladderX = BASE_POS.x + BASE_W / 2 - 1.45;
+      const ladderZ = BASE_POS.z + BASE_D / 2 - 0.55;
+      const holeMinX = ladderX - 1.15;
+      const holeMaxX = ladderX + 1.15;
+      const holeMinZ = ladderZ - 1.15;
+      const holeMaxZ = ladderZ + 1.15;
+
+      // Faixa esquerda (antes de holeMinX)
+      const rLeftW = holeMinX - roofMinX;
+      if (rLeftW > 0.05) {
+        const rLeft = new THREE.Mesh(new THREE.BoxGeometry(rLeftW, roofH, roofMaxZ - roofMinZ), roofMat);
+        rLeft.position.set(roofMinX + rLeftW / 2, roofY, BASE_POS.z);
+        playerHoleRoofGroup.add(rLeft);
+      }
+
+      // Faixa direita (depois de holeMaxX)
+      const rRightW = roofMaxX - holeMaxX;
+      if (rRightW > 0.05) {
+        const rRight = new THREE.Mesh(new THREE.BoxGeometry(rRightW, roofH, roofMaxZ - roofMinZ), roofMat);
+        rRight.position.set(holeMaxX + rRightW / 2, roofY, BASE_POS.z);
+        playerHoleRoofGroup.add(rRight);
+      }
+
+      // Faixa de cima (acima de holeMinZ, entre holeMinX e holeMaxX)
+      const rTopD = holeMinZ - roofMinZ;
+      if (rTopD > 0.05) {
+        const rTop = new THREE.Mesh(new THREE.BoxGeometry(holeMaxX - holeMinX, roofH, rTopD), roofMat);
+        rTop.position.set((holeMinX + holeMaxX) / 2, roofY, roofMinZ + rTopD / 2);
+        playerHoleRoofGroup.add(rTop);
+      }
+
+      // Faixa de baixo (abaixo de holeMaxZ, entre holeMinX e holeMaxX)
+      const rBotD = roofMaxZ - holeMaxZ;
+      if (rBotD > 0.05) {
+        const rBot = new THREE.Mesh(new THREE.BoxGeometry(holeMaxX - holeMinX, roofH, rBotD), roofMat);
+        rBot.position.set((holeMinX + holeMaxX) / 2, roofY, holeMaxZ + rBotD / 2);
+        playerHoleRoofGroup.add(rBot);
+      }
+
+      [-8, 0, 8].forEach(lx => {
+        [-6, 6].forEach(lz => {
+          const fixture = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 1.3), ceilingLightMat);
+          fixture.position.set(BASE_POS.x + lx, roofY - 0.25, BASE_POS.z + lz);
+          playerHoleRoofGroup.add(fixture);
+        });
+      });
+
+      playerSolidRoofGroup.visible = true;
+      playerHoleRoofGroup.visible = false;
+      playerBaseRoofMesh.add(playerSolidRoofGroup, playerHoleRoofGroup);
+      playerBaseRoofMesh.visible = false;
+      scene.add(playerBaseRoofMesh);
+
+      // Escada reta de escalar lá no canto da parede
+      playerBaseStairsGroup = new THREE.Group();
+      const stairStepMat = new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45, metalness: 0.2 });
+      const stairFrameMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.65, roughness: 0.25 });
+      const rungCount = 15;
+      const ladderHalfW = 0.72;
+      const totalRise = roofY + roofH / 2 + 0.08 - BASE_FLOOR_Y;
+
+      // Dois montantes retos verticais da escada no canto da parede
+      [-ladderHalfW, ladderHalfW].forEach(lx => {
+        const rail = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.065, 0.065, totalRise + 0.3, 12),
+          stairFrameMat
+        );
+        rail.position.set(ladderX + lx, BASE_FLOOR_Y + totalRise / 2, ladderZ);
+        playerBaseStairsGroup.add(rail);
+      });
+
+      // Degraus horizontais retos para escalar
+      for (let r = 0; r < rungCount; r++) {
+        const t = (r + 0.5) / rungCount;
+        const ry = BASE_FLOOR_Y + totalRise * t;
+        const rung = new THREE.Mesh(
+          new THREE.BoxGeometry(ladderHalfW * 2, 0.08, 0.18),
+          stairStepMat
+        );
+        rung.position.set(ladderX, ry, ladderZ);
+        playerBaseStairsGroup.add(rung);
+      }
+      playerBaseStairsGroup.visible = false;
+      scene.add(playerBaseStairsGroup);
+
+      // Andar de cima / deck superior visível em frente às escadas, nas laterais e no fundo
+      playerUpperFloorGroup = new THREE.Group();
+      const upperDeckMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide });
+      const upperY = roofY + roofH / 2 + 0.08;
+      const deckThick = 0.28;
+
+      const deckXMin = BASE_POS.x - BASE_W / 2;
+      const deckXMax = BASE_POS.x + BASE_W / 2;
+      const deckZMin = BASE_POS.z - BASE_D / 2;
+      const deckZMax = BASE_POS.z + BASE_D / 2;
+
+      // 1) Área inteira na frente do buraco da escada (inclui a frente da escada)
+      const frontSpanX = Math.max(0.2, holeMinX - deckXMin);
+      const uFrontMain = new THREE.Mesh(
+        new THREE.BoxGeometry(frontSpanX, deckThick, deckZMax - deckZMin),
+        upperDeckMat
+      );
+      uFrontMain.position.set(deckXMin + frontSpanX / 2, upperY, BASE_POS.z);
+      playerUpperFloorGroup.add(uFrontMain);
+
+      // 2) Faixa atrás do buraco da escada (se houver espaço restante)
+      const backSpanX = deckXMax - holeMaxX;
+      if (backSpanX > 0.05) {
+        const uBackMain = new THREE.Mesh(
+          new THREE.BoxGeometry(backSpanX, deckThick, deckZMax - deckZMin),
+          upperDeckMat
+        );
+        uBackMain.position.set(holeMaxX + backSpanX / 2, upperY, BASE_POS.z);
+        playerUpperFloorGroup.add(uBackMain);
+      }
+
+      // 3) Faixas laterais ao lado do buraco da escada
+      const midSpanX = Math.max(0.2, Math.min(deckXMax, holeMaxX) - holeMinX);
+      const topSideD = holeMinZ - deckZMin;
+      if (topSideD > 0.05) {
+        const uTopBand = new THREE.Mesh(
+          new THREE.BoxGeometry(midSpanX, deckThick, topSideD),
+          upperDeckMat
+        );
+        uTopBand.position.set(holeMinX + midSpanX / 2, upperY, deckZMin + topSideD / 2);
+        playerUpperFloorGroup.add(uTopBand);
+      }
+
+      const botSideD = deckZMax - holeMaxZ;
+      if (botSideD > 0.05) {
+        const uBotBand = new THREE.Mesh(
+          new THREE.BoxGeometry(midSpanX, deckThick, botSideD),
+          upperDeckMat
+        );
+        uBotBand.position.set(holeMinX + midSpanX / 2, upperY, holeMaxZ + botSideD / 2);
+        playerUpperFloorGroup.add(uBotBand);
+      }
+
+      playerUpperFloorGroup.visible = false;
+      scene.add(playerUpperFloorGroup);
+
+      // Botão 1 na frente da base: comprar paredes por R$1000
+      buyWallPadMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.16, 2.6),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35 })
+      );
+      buyWallPadMesh.position.set(BUY_WALL_PAD_POS.x, 0.08, BUY_WALL_PAD_POS.z);
+      scene.add(buyWallPadMesh);
+
+      buyWallLabelSprite = createLabelSprite('Paredes: R$1000', '#fbbf24', '#fef08a', 3.3, 1.0);
+      buyWallLabelSprite.position.set(BUY_WALL_PAD_POS.x, 1.5, BUY_WALL_PAD_POS.z);
+      scene.add(buyWallLabelSprite);
+
+      // Botão 2 na frente da base: comprar teto por R$1500 (> R$1000)
+      buyRoofPadMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.16, 2.6),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.35 })
+      );
+      buyRoofPadMesh.position.set(BUY_ROOF_PAD_POS.x, 0.08, BUY_ROOF_PAD_POS.z);
+      buyRoofPadMesh.visible = false;
+      scene.add(buyRoofPadMesh);
+
+      buyRoofLabelSprite = createLabelSprite('Teto: R$2000', '#38bdf8', '#e0f2fe', 3.3, 1.0);
+      buyRoofLabelSprite.position.set(BUY_ROOF_PAD_POS.x, 1.5, BUY_ROOF_PAD_POS.z);
+      buyRoofLabelSprite.visible = false;
+      scene.add(buyRoofLabelSprite);
+
+      // Botão 3 na frente da base: comprar escadas por R$2000 (aparece após comprar paredes e teto)
+      buyStairsPadMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.6, 0.16, 2.6),
+        new THREE.MeshStandardMaterial({ color: 0xa855f7, roughness: 0.35 })
+      );
+      buyStairsPadMesh.position.set(BUY_STAIRS_PAD_POS.x, 0.08, BUY_STAIRS_PAD_POS.z);
+      buyStairsPadMesh.visible = false;
+      scene.add(buyStairsPadMesh);
+
+      buyStairsLabelSprite = createLabelSprite('Escadas: R$3000', '#c084fc', '#f3e8ff', 3.4, 1.0);
+      buyStairsLabelSprite.position.set(BUY_STAIRS_PAD_POS.x, 1.5, BUY_STAIRS_PAD_POS.z);
+      buyStairsLabelSprite.visible = false;
+      scene.add(buyStairsLabelSprite);
+
+      // Botão 4 na frente da base: comprar pedestais de cima por R$2500
+      buyUpperPedPadMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 0.16, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0x10b981, roughness: 0.35 })
+      );
+      buyUpperPedPadMesh.position.set(BUY_UPPER_PED_PAD_POS.x, 0.08, BUY_UPPER_PED_PAD_POS.z);
+      buyUpperPedPadMesh.visible = false;
+      scene.add(buyUpperPedPadMesh);
+
+      buyUpperPedLabelSprite = createLabelSprite('Pedestais Cima: R$4000', '#34d399', '#ecfdf5', 3.5, 0.95);
+      buyUpperPedLabelSprite.position.set(BUY_UPPER_PED_PAD_POS.x, 1.5, BUY_UPPER_PED_PAD_POS.z);
+      buyUpperPedLabelSprite.visible = false;
+      scene.add(buyUpperPedLabelSprite);
+
+      // Botão 5 na frente da base: comprar paredes de cima por R$3000
+      buyUpperWallsPadMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 0.16, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.35 })
+      );
+      buyUpperWallsPadMesh.position.set(BUY_UPPER_WALLS_PAD_POS.x, 0.08, BUY_UPPER_WALLS_PAD_POS.z);
+      buyUpperWallsPadMesh.visible = false;
+      scene.add(buyUpperWallsPadMesh);
+
+      buyUpperWallsLabelSprite = createLabelSprite('Paredes Cima: R$5000', '#fb923c', '#fff7ed', 3.5, 0.95);
+      buyUpperWallsLabelSprite.position.set(BUY_UPPER_WALLS_PAD_POS.x, 1.5, BUY_UPPER_WALLS_PAD_POS.z);
+      buyUpperWallsLabelSprite.visible = false;
+      scene.add(buyUpperWallsLabelSprite);
+
+      // Botão 6 na frente da base: comprar teto de cima por R$3500
+      buyUpperRoofPadMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 0.16, 2.2),
+        new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.35 })
+      );
+      buyUpperRoofPadMesh.position.set(BUY_UPPER_ROOF_PAD_POS.x, 0.08, BUY_UPPER_ROOF_PAD_POS.z);
+      buyUpperRoofPadMesh.visible = false;
+      scene.add(buyUpperRoofPadMesh);
+
+      buyUpperRoofLabelSprite = createLabelSprite('Teto Cima: R$6000', '#f472b6', '#fdf2f8', 3.5, 0.95);
+      buyUpperRoofLabelSprite.position.set(BUY_UPPER_ROOF_PAD_POS.x, 1.5, BUY_UPPER_ROOF_PAD_POS.z);
+      buyUpperRoofLabelSprite.visible = false;
+      scene.add(buyUpperRoofLabelSprite);
+
+      // Pedestais na parte de cima com botão e contador próprio (independentes dos de baixo)
+      upperPedestalsGroup = new THREE.Group();
+      const upperDeckTopY = upperY + deckThick / 2;
+      let upIdx = 0;
+      const upRows = [
+        { z: BASE_POS.z - 6.5, btnOffsetZ: 2.3 },
+        { z: BASE_POS.z + 6.5, btnOffsetZ: -2.3 }
+      ];
+      for (const row of upRows) {
+        for (let i = 0; i < 4; i++) {
+          const px = BASE_POS.x - 9 + i * 5.2;
+          const pz = row.z;
+          if (!isInsideRoofHole(px, pz, -0.6)) {
+            const upPed = new THREE.Mesh(
+              new THREE.CylinderGeometry(1.55, 1.85, 0.48, 16),
+              new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.35 })
+            );
+            upPed.position.set(px, upperDeckTopY + 0.24, pz);
+            upperPedestalsGroup.add(upPed);
+
+            const btnX = px;
+            const btnZ = pz + row.btnOffsetZ;
+            const upBtnMesh = new THREE.Mesh(
+              new THREE.BoxGeometry(1.45, 0.14, 1.45),
+              new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.2 })
+            );
+            upBtnMesh.position.set(btnX, upperDeckTopY + 0.07, btnZ);
+            upperPedestalsGroup.add(upBtnMesh);
+
+            const upMoneySprite = createLabelSprite('', '#4ade80', '#fde047', 2.3, 0.85);
+            upMoneySprite.position.set(btnX, upperDeckTopY + 1.05, btnZ);
+            upMoneySprite.visible = false;
+            upperPedestalsGroup.add(upMoneySprite);
+
+            upperPedestals.push({
+              index: upIdx++,
+              isUpper: true,
+              x: px,
+              z: pz,
+              floorY: upperDeckTopY,
+              mesh: upPed,
+              unit: null,
+              storedMoney: 0,
+              btnX,
+              btnZ,
+              btnMesh: upBtnMesh,
+              moneySprite: upMoneySprite,
+              btnCooldown: 0
+            });
+          }
+        }
+      }
+      upperPedestalsGroup.visible = false;
+      scene.add(upperPedestalsGroup);
+
+      // Paredes na parte de cima (fundo, frente e laterais, com janelas)
+      playerUpperWallsGroup = new THREE.Group();
+      const upWallH = 6.2;
+      const upWallBaseY = upperDeckTopY;
+      const upWinBottom = upWallBaseY + 2.2;
+      const upWinTop = upWallBaseY + 4.6;
+      const upWinH = upWinTop - upWinBottom;
+
+      function addUpperXWallWithWindows(wx) {
+        const botH = upWinBottom - upWallBaseY;
+        const botMesh = new THREE.Mesh(new THREE.BoxGeometry(wallT, botH, BASE_D + wallT), baseWallMat);
+        botMesh.position.set(wx, upWallBaseY + botH / 2, BASE_POS.z);
+        playerUpperWallsGroup.add(botMesh);
+
+        const topPartH = (upWallBaseY + upWallH) - upWinTop;
+        const topMesh = new THREE.Mesh(new THREE.BoxGeometry(wallT, topPartH, BASE_D + wallT), baseWallMat);
+        topMesh.position.set(wx, upWinTop + topPartH / 2, BASE_POS.z);
+        playerUpperWallsGroup.add(topMesh);
+
+        const pRanges = [
+          [-BASE_D / 2 - wallT / 2, -7.6],
+          [-4.4, -1.6],
+          [1.6, 4.4],
+          [7.6, BASE_D / 2 + wallT / 2]
+        ];
+        pRanges.forEach(([z1, z2]) => {
+          const pW = z2 - z1;
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(wallT, upWinH, pW), baseWallMat);
+          pil.position.set(wx, upWinBottom + upWinH / 2, BASE_POS.z + (z1 + z2) / 2);
+          playerUpperWallsGroup.add(pil);
+        });
+
+        [-6, 0, 6].forEach(wz => {
+          const gl = new THREE.Mesh(new THREE.BoxGeometry(0.08, upWinH, 3.2), windowGlassMat);
+          gl.position.set(wx, upWinBottom + upWinH / 2, BASE_POS.z + wz);
+          playerUpperWallsGroup.add(gl);
+
+          const sl = new THREE.Mesh(new THREE.BoxGeometry(wallT + 0.16, 0.15, 3.4), windowFrameMat);
+          sl.position.set(wx, upWinBottom, BASE_POS.z + wz);
+          playerUpperWallsGroup.add(sl);
+
+          const ln = new THREE.Mesh(new THREE.BoxGeometry(wallT + 0.16, 0.15, 3.4), windowFrameMat);
+          ln.position.set(wx, upWinTop, BASE_POS.z + wz);
+          playerUpperWallsGroup.add(ln);
+        });
+      }
+
+      // Parede de trás e parede da frente no andar de cima
+      addUpperXWallWithWindows(BASE_POS.x + BASE_W / 2);
+      addUpperXWallWithWindows(BASE_POS.x - BASE_W / 2);
+
+      // Paredes laterais no andar de cima com janelas
+      [-BASE_D / 2, BASE_D / 2].forEach(dz => {
+        const z = BASE_POS.z + dz;
+        const botH = upWinBottom - upWallBaseY;
+        const botMesh = new THREE.Mesh(new THREE.BoxGeometry(BASE_W, botH, wallT), baseWallMat);
+        botMesh.position.set(BASE_POS.x, upWallBaseY + botH / 2, z);
+        playerUpperWallsGroup.add(botMesh);
+
+        const topPartH = (upWallBaseY + upWallH) - upWinTop;
+        const topMesh = new THREE.Mesh(new THREE.BoxGeometry(BASE_W, topPartH, wallT), baseWallMat);
+        topMesh.position.set(BASE_POS.x, upWinTop + topPartH / 2, z);
+        playerUpperWallsGroup.add(topMesh);
+
+        const pRanges = [
+          [-BASE_W / 2, -9.9],
+          [-6.1, -1.9],
+          [1.9, 6.1],
+          [9.9, BASE_W / 2]
+        ];
+        pRanges.forEach(([x1, x2]) => {
+          const pW = x2 - x1;
+          const pil = new THREE.Mesh(new THREE.BoxGeometry(pW, upWinH, wallT), baseWallMat);
+          pil.position.set(BASE_POS.x + (x1 + x2) / 2, upWinBottom + upWinH / 2, z);
+          playerUpperWallsGroup.add(pil);
+        });
+
+        [-8, 0, 8].forEach(wx => {
+          const gl = new THREE.Mesh(new THREE.BoxGeometry(3.8, upWinH, 0.08), windowGlassMat);
+          gl.position.set(BASE_POS.x + wx, upWinBottom + upWinH / 2, z);
+          playerUpperWallsGroup.add(gl);
+
+          const sl = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.15, wallT + 0.16), windowFrameMat);
+          sl.position.set(BASE_POS.x + wx, upWinBottom, z);
+          playerUpperWallsGroup.add(sl);
+
+          const ln = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.15, wallT + 0.16), windowFrameMat);
+          ln.position.set(BASE_POS.x + wx, upWinTop, z);
+          playerUpperWallsGroup.add(ln);
+        });
+      });
+      playerUpperWallsGroup.visible = false;
+      scene.add(playerUpperWallsGroup);
+
+      // Teto na parte de cima + luzes no teto de cima
+      playerUpperRoofGroup = new THREE.Group();
+      const upRoofY = upWallBaseY + upWallH + 0.22;
+      const upRoofMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(roofMaxX - roofMinX, roofH, roofMaxZ - roofMinZ),
+        roofMat
+      );
+      upRoofMesh.position.set(BASE_POS.x, upRoofY, BASE_POS.z);
+      playerUpperRoofGroup.add(upRoofMesh);
+
+      [-8, 0, 8].forEach(lx => {
+        [-5.5, 5.5].forEach(lz => {
+          const upFixture = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.18, 1.4), ceilingLightMat);
+          upFixture.position.set(BASE_POS.x + lx, upRoofY - 0.26, BASE_POS.z + lz);
+          playerUpperRoofGroup.add(upFixture);
+        });
+      });
+
+      playerUpperRoofGroup.visible = false;
+      scene.add(playerUpperRoofGroup);
+
+      // Pedestais e botões de coleta da sua base
+      let idx = 0;
+      const zRows = [
+        { z: BASE_POS.z - 7.5, btnOffsetZ: 2.7 },
+        { z: BASE_POS.z + 7.5, btnOffsetZ: -2.7 }
+      ];
+      for (const row of zRows) {
+        for (let i = 0; i < 5; i++) {
+          const px = BASE_POS.x - 10 + i * 5;
+          const pz = row.z;
+          const pedMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(1.7, 2.0, 0.5, 16),
+            new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4, roughness: 0.4 })
+          );
+          pedMesh.position.set(px, BASE_FLOOR_Y + 0.25, pz);
+              scene.add(pedMesh);
+
+          const btnX = px;
+          const btnZ = pz + row.btnOffsetZ;
+          const btnMat = new THREE.MeshStandardMaterial({
+            color: 0x475569,
+            emissive: 0x000000,
+            roughness: 0.35,
+            metalness: 0.2
+          });
+          const btnMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(1.5, 0.14, 1.5),
+            btnMat
+          );
+          btnMesh.position.set(btnX, BASE_FLOOR_Y + 0.07, btnZ);
+              scene.add(btnMesh);
+
+          const moneySprite = createLabelSprite('', '#4ade80', '#fde047', 2.4, 0.9);
+          moneySprite.position.set(btnX, BASE_FLOOR_Y + 1.05, btnZ);
+          moneySprite.visible = false;
+          scene.add(moneySprite);
+
+          pedestals.push({
+            index: idx++,
+            x: px,
+            z: pz,
+            mesh: pedMesh,
+            unit: null,
+            storedMoney: 0,
+            btnX,
+            btnZ,
+            btnMesh,
+            moneySprite,
+            btnCooldown: 0
+          });
+        }
+      }
+
+      playerMesh = createCasualPlayerMesh(0x3b2314);
+      playerMesh.position.set(14, getGroundHeight(14, 0), 0);
+      scene.add(playerMesh);
+
+      for (let z = -BELT_LENGTH / 2 + 4; z <= BELT_LENGTH / 2 - 6; z += UNIT_SPACING) {
+        spawnBeltUnit(z);
+      }
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+      });
+      initRivalBots();
+    }
+
+    function pickRandomCraque() {
+      const r = Math.random();
+      if (r < 0.45) return PLAYERS_DATA[Math.floor(Math.random() * 2)];
+      if (r < 0.78) return PLAYERS_DATA[2 + Math.floor(Math.random() * 2)];
+      if (r < 0.94) return PLAYERS_DATA[4 + Math.floor(Math.random() * 2)];
+      return PLAYERS_DATA[6 + Math.floor(Math.random() * 2)];
+    }
+
+    function spawnBeltUnit(zPos) {
+      const data = pickRandomCraque();
+      const mesh = createCharacterMesh(data.jersey, true, data.hair, data.price, data.stripe, data.num);
+      mesh.position.set(0, BELT_TOP_Y, zPos);
+      animateWalkLimbs(mesh, 0, false);
+      scene.add(mesh);
+      beltUnits.push({ data, mesh });
+    }
+
+    function tryGrabOrPlace() {
+      initAudio();
+      if (carriedUnit) {
+        const bestPed = findNearbyFreePedestal();
+        if (bestPed) {
+          scene.add(carriedUnit.mesh);
+          const isOnUpperFloorNow = stairsPurchased && playerMesh && playerMesh.position.y > BASE_FLOOR_Y + 3.0;
+          const placeY = isOnUpperFloorNow ? (getUpperFloorSurfaceY() + 0.48) : (BASE_FLOOR_Y + 0.5);
+          carriedUnit.mesh.position.set(bestPed.x, placeY, bestPed.z);
+          carriedUnit.mesh.scale.set(1.05, 1.05, 1.05);
+          // Vira o craque de frente para o centro da base (lado do botão de coleta)
+          carriedUnit.mesh.rotation.y = bestPed.btnZ > bestPed.z ? 0 : Math.PI;
+          if (carriedUnit.mesh.userData.priceSprite) {
+            carriedUnit.mesh.userData.priceSprite.visible = false;
+          }
+          animateWalkLimbs(carriedUnit.mesh, 0, false);
+          bestPed.unit = carriedUnit;
+          bestPed.storedMoney = 0;
+          totalIncome += carriedUnit.data.income;
+          playTone(660, 0.16, 'triangle', 0.1);
+          showToast(`${carriedUnit.data.name} contratado! Pise no botão à frente para coletar.`);
+          carriedUnit = null;
+          updateHUD();
+          saveGameProgress();
+        } else {
+          showToast('Chegue perto de um pedestal vazio na sua base!');
+        }
+        return;
+      }
+
+      let bestIdx = -1;
+      let bestDist = 5.5;
+      for (let i = 0; i < beltUnits.length; i++) {
+        const u = beltUnits[i];
+        const d = Math.hypot(playerMesh.position.x - u.mesh.position.x, playerMesh.position.z - u.mesh.position.z);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx === -1) {
+        showToast('Aproxime-se de um jogador na esteira!');
+        return;
+      }
+      const chosen = beltUnits[bestIdx];
+      if (money < chosen.data.price) {
+        showToast(`Dinheiro insuficiente! Precisa de R$${chosen.data.price}.`);
+        playTone(180, 0.15, 'sawtooth', 0.06);
+        return;
+      }
+      money -= chosen.data.price;
+      beltUnits.splice(bestIdx, 1);
+      carriedUnit = chosen;
+      playerMesh.add(carriedUnit.mesh);
+      carriedUnit.mesh.position.set(0, 2.75, 0);
+      carriedUnit.mesh.scale.set(0.65, 0.65, 0.65);
+      if (carriedUnit.mesh.userData.priceSprite) {
+        carriedUnit.mesh.userData.priceSprite.visible = false;
+      }
+      playTone(520, 0.12, 'sine', 0.1);
+      updateHUD();
+      saveGameProgress();
+    }
+
+    function adjustZoom(delta) {
+      camDist = Math.max(6, Math.min(38, camDist + delta));
+    }
+
+    // ---------- CONTROLES ----------
+    function setupControls() {
+      window.addEventListener('keydown', e => {
+        const k = e.key.toLowerCase();
+        keys[k] = true;
+        if (!gameStarted) return;
+        if (k === 'e') tryGrabOrPlace();
+        if (k === '+' || k === '=') adjustZoom(-2.5);
+        if (k === '-') adjustZoom(2.5);
+      });
+      window.addEventListener('keyup', e => {
+        keys[e.key.toLowerCase()] = false;
+      });
+
+      const container = document.getElementById('game-container');
+      container.addEventListener('pointerdown', e => {
+        if (!gameStarted) return;
+        if (activeCamPointerId !== null) return;
+        activeCamPointerId = e.pointerId;
+        lastCamX = e.clientX;
+        lastCamY = e.clientY;
+      });
+      window.addEventListener('pointermove', e => {
+        if (!gameStarted || e.pointerId !== activeCamPointerId) return;
+        const dx = e.clientX - lastCamX;
+        const dy = e.clientY - lastCamY;
+        lastCamX = e.clientX;
+        lastCamY = e.clientY;
+        camYaw -= dx * 0.006;
+        camPitch = Math.max(0.2, Math.min(1.05, camPitch + dy * 0.005));
+      });
+      const endCamPointer = e => {
+        if (e.pointerId === activeCamPointerId) activeCamPointerId = null;
+      };
+      window.addEventListener('pointerup', endCamPointer);
+      window.addEventListener('pointercancel', endCamPointer);
+
+      const bindBtn = (id, fn) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        const handler = e => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (gameStarted) fn();
+        };
+        btn.addEventListener('touchstart', handler, { passive: false });
+        btn.addEventListener('pointerdown', handler);
+      };
+      bindBtn('btn-grab', tryGrabOrPlace);
+      bindBtn('btn-sell', openSellConfirm);
+
+      const yesBtn = document.getElementById('btn-sell-yes');
+      const noBtn = document.getElementById('btn-sell-no');
+      if (yesBtn) {
+        yesBtn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          confirmSellPlayer();
+        });
+      }
+      if (noBtn) {
+        noBtn.addEventListener('click', e => {
+          e.preventDefault();
+          e.stopPropagation();
+          closeSellConfirm();
+        });
+      }
+      bindBtn('btn-zoom-in', () => adjustZoom(-3));
+      bindBtn('btn-zoom-out', () => adjustZoom(3));
+
+      const joyZone = document.getElementById('joystick-zone');
+      const knob = document.getElementById('joystick-knob');
+      let mouseJoyActive = false;
+
+      const updateJoy = (clientX, clientY) => {
+        const rect = joyZone.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2;
+        const cy = rect.top + rect.height / 2;
+        const maxR = rect.width * 0.36;
+        let dx = clientX - cx;
+        let dy = clientY - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist > maxR) {
+          dx = (dx / dist) * maxR;
+          dy = (dy / dist) * maxR;
+        }
+        knob.style.transform = `translate(${dx}px, ${dy}px)`;
+        joyX = dx / maxR;
+        joyY = dy / maxR;
+      };
+      const resetJoy = () => {
+        activeJoyTouchId = null;
+        mouseJoyActive = false;
+        joyX = 0;
+        joyY = 0;
+        knob.style.transform = 'translate(0px, 0px)';
+      };
+
+      joyZone.addEventListener('touchstart', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (activeJoyTouchId !== null) return;
+        const t = e.changedTouches[0];
+        activeJoyTouchId = t.identifier;
+        updateJoy(t.clientX, t.clientY);
+      }, { passive: false });
+      joyZone.addEventListener('touchmove', e => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (activeJoyTouchId === null) return;
+        for (const t of e.changedTouches) {
+          if (t.identifier === activeJoyTouchId) {
+            updateJoy(t.clientX, t.clientY);
+            break;
+          }
+        }
+      }, { passive: false });
+      const endJoyTouch = e => {
+        for (const t of e.changedTouches) {
+          if (t.identifier === activeJoyTouchId) {
+            resetJoy();
+            break;
+          }
+        }
+      };
+      joyZone.addEventListener('touchend', endJoyTouch);
+      joyZone.addEventListener('touchcancel', endJoyTouch);
+
+      joyZone.addEventListener('mousedown', e => {
+        e.stopPropagation();
+        mouseJoyActive = true;
+        updateJoy(e.clientX, e.clientY);
+      });
+      window.addEventListener('mousemove', e => {
+        if (mouseJoyActive) updateJoy(e.clientX, e.clientY);
+      });
+      window.addEventListener('mouseup', () => {
+        if (mouseJoyActive) resetJoy();
+      });
+    }
+
+    // ---------- LOOP PRINCIPAL ----------
+    let lastTime = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
+      lastTime = now;
+
+      if (!gameStarted) {
+        if (camera && scene) {
+          const t = now * 0.00025;
+          camera.position.set(Math.cos(t) * 58, 32, Math.sin(t) * 58);
+          camera.lookAt(0, 1, 0);
+          renderer.render(scene, camera);
+        }
+        return;
+      }
+
+      // Botão de comprar paredes por R$1000
+      if (!wallsPurchased) {
+        if (buyWallCooldown > 0) buyWallCooldown -= dt;
+        const dBuyWall = Math.hypot(
+          playerMesh.position.x - BUY_WALL_PAD_POS.x,
+          playerMesh.position.z - BUY_WALL_PAD_POS.z
+        );
+        if (dBuyWall < 1.9 && buyWallCooldown <= 0) {
+          if (money >= WALL_PRICE) {
+            money -= WALL_PRICE;
+            wallsPurchased = true;
+            playerBaseWallsGroup.visible = true;
+            buyWallPadMesh.visible = false;
+            buyWallLabelSprite.visible = false;
+            // Agora libera o botão de comprar teto
+            buyRoofPadMesh.visible = true;
+            buyRoofLabelSprite.visible = true;
+            playTone(520, 0.12, 'triangle', 0.1);
+            playTone(780, 0.18, 'triangle', 0.1);
+            showToast('Paredes altas da base compradas por R$1000!', 2200);
+            updateHUD();
+            saveGameProgress();
+          } else {
+            buyWallCooldown = 1.6;
+            playTone(180, 0.14, 'sawtooth', 0.06);
+            showToast('Precisa de R$1000 para comprar as paredes!', 1600);
+          }
+        }
+      }
+
+      // Botão de comprar teto por R$1500 (só aparece e funciona depois das paredes)
+      if (wallsPurchased && !roofPurchased) {
+        if (buyRoofCooldown > 0) buyRoofCooldown -= dt;
+        const dBuyRoof = Math.hypot(
+          playerMesh.position.x - BUY_ROOF_PAD_POS.x,
+          playerMesh.position.z - BUY_ROOF_PAD_POS.z
+        );
+        if (dBuyRoof < 1.9 && buyRoofCooldown <= 0) {
+          if (money >= ROOF_PRICE) {
+            money -= ROOF_PRICE;
+            roofPurchased = true;
+            playerBaseRoofMesh.visible = true;
+            buyRoofPadMesh.visible = false;
+            buyRoofLabelSprite.visible = false;
+            // Agora libera o botão de comprar escadas por R$2000
+            buyStairsPadMesh.visible = true;
+            buyStairsLabelSprite.visible = true;
+            playTone(600, 0.12, 'triangle', 0.1);
+            playTone(900, 0.18, 'triangle', 0.1);
+            showToast('Teto da base comprado por R$2000!', 2200);
+            updateHUD();
+            saveGameProgress();
+          } else {
+            buyRoofCooldown = 1.6;
+            playTone(180, 0.14, 'sawtooth', 0.06);
+            showToast('Precisa de R$2000 para comprar o teto!', 1600);
+          }
+        }
+      }
+
+      // Botão de comprar escadas por R$2000 (aparece após comprar paredes e teto)
+      if (wallsPurchased && roofPurchased && !stairsPurchased) {
+        if (buyStairsCooldown > 0) buyStairsCooldown -= dt;
+        const dBuyStairs = Math.hypot(
+          playerMesh.position.x - BUY_STAIRS_PAD_POS.x,
+          playerMesh.position.z - BUY_STAIRS_PAD_POS.z
+        );
+        if (dBuyStairs < 1.9 && buyStairsCooldown <= 0) {
+          if (money >= STAIRS_PRICE) {
+            money -= STAIRS_PRICE;
+            stairsPurchased = true;
+            if (playerSolidRoofGroup) playerSolidRoofGroup.visible = false;
+            if (playerHoleRoofGroup) playerHoleRoofGroup.visible = true;
+            playerBaseStairsGroup.visible = true;
+            playerUpperFloorGroup.visible = true;
+            buyStairsPadMesh.visible = false;
+            buyStairsLabelSprite.visible = false;
+            buyUpperPedPadMesh.visible = true;
+            buyUpperPedLabelSprite.visible = true;
+            playTone(680, 0.12, 'triangle', 0.1);
+            playTone(980, 0.18, 'triangle', 0.1);
+            showToast('Escadas compradas por R$3000! Botão dos pedestais de cima liberado.', 2200);
+            updateHUD();
+            saveGameProgress();
+          } else {
+            buyStairsCooldown = 1.6;
+            playTone(180, 0.14, 'sawtooth', 0.06);
+            showToast('Precisa de R$3000 para comprar as escadas!', 1600);
+          }
+        }
+      }
+
+      // Botão 4: comprar pedestais de cima por R$2500
+      if (stairsPurchased && !upperPedestalsPurchased) {
+        if (buyUpperPedCooldown > 0) buyUpperPedCooldown -= dt;
+        const dBuyUpperPed = Math.hypot(
+          playerMesh.position.x - BUY_UPPER_PED_PAD_POS.x,
+          playerMesh.position.z - BUY_UPPER_PED_PAD_POS.z
+        );
+        if (dBuyUpperPed < 1.9 && buyUpperPedCooldown <= 0) {
+          if (money >= UPPER_PED_PRICE) {
+            money -= UPPER_PED_PRICE;
+            upperPedestalsPurchased = true;
+            if (upperPedestalsGroup) upperPedestalsGroup.visible = true;
+            buyUpperPedPadMesh.visible = false;
+            buyUpperPedLabelSprite.visible = false;
+            buyUpperWallsPadMesh.visible = true;
+            buyUpperWallsLabelSprite.visible = true;
+            playTone(720, 0.12, 'triangle', 0.1);
+            playTone(1020, 0.18, 'triangle', 0.1);
+            showToast('Pedestais de cima comprados por R$4000! Paredes de cima liberadas.', 2200);
+            updateHUD();
+            saveGameProgress();
+          } else {
+            buyUpperPedCooldown = 1.6;
+            playTone(180, 0.14, 'sawtooth', 0.06);
+            showToast('Precisa de R$4000 para comprar os pedestais de cima!', 1600);
+          }
+        }
+      }
+
+      // Botão 5: comprar paredes de cima por R$3000
+      if (upperPedestalsPurchased && !upperWallsPurchased) {
+        if (buyUpperWallsCooldown > 0) buyUpperWallsCooldown -= dt;
+        const dBuyUpperWalls = Math.hypot(
+          playerMesh.position.x - BUY_UPPER_WALLS_PAD_POS.x,
+          playerMesh.position.z - BUY_UPPER_WALLS_PAD_POS.z
+        );
+        if (dBuyUpperWalls < 1.9 && buyUpperWallsCooldown <= 0) {
+          if (money >= UPPER_WALLS_PRICE) {
+            money -= UPPER_WALLS_PRICE;
+            upperWallsPurchased = true;
+            if (playerUpperWallsGroup) playerUpperWallsGroup.visible = true;
+            buyUpperWallsPadMesh.visible = false;
+            buyUpperWallsLabelSprite.visible = false;
+            buyUpperRoofPadMesh.visible = true;
+            buyUpperRoofLabelSprite.visible = true;
+            playTone(760, 0.12, 'triangle', 0.1);
+            playTone(1080, 0.18, 'triangle', 0.1);
+            showToast('Paredes de cima compradas por R$5000! Teto de cima liberado.', 2200);
+            updateHUD();
+            saveGameProgress();
+          } else {
+            buyUpperWallsCooldown = 1.6;
+            playTone(180, 0.14, 'sawtooth', 0.06);
+            showToast('Precisa de R$5000 para comprar as paredes de cima!', 1600);
+          }
+        }
+      }
+
+      // Botão 6: comprar teto de cima por R$3500
+      if (upperWallsPurchased && !upperRoofPurchased) {
+        if (buyUpperRoofCooldown > 0) buyUpperRoofCooldown -= dt;
+        const dBuyUpperRoof = Math.hypot(
+          playerMesh.position.x - BUY_UPPER_ROOF_PAD_POS.x,
+          playerMesh.position.z - BUY_UPPER_ROOF_PAD_POS.z
+        );
+        if (dBuyUpperRoof < 1.9 && buyUpperRoofCooldown <= 0) {
+          if (money >= UPPER_ROOF_PRICE) {
+            money -= UPPER_ROOF_PRICE;
+            upperRoofPurchased = true;
+            if (playerUpperRoofGroup) playerUpperRoofGroup.visible = true;
+            buyUpperRoofPadMesh.visible = false;
+            buyUpperRoofLabelSprite.visible = false;
+            playTone(820, 0.12, 'triangle', 0.1);
+            playTone(1160, 0.18, 'triangle', 0.1);
+            showToast('Teto de cima comprado por R$6000! Parte superior concluída!', 2200);
+            updateHUD();
+            saveGameProgress();
+          } else {
+            buyUpperRoofCooldown = 1.6;
+            playTone(180, 0.14, 'sawtooth', 0.06);
+            showToast('Precisa de R$6000 para comprar o teto de cima!', 1600);
+          }
+        }
+      }
+
+      // Botões de coleta dos pedestais (baixo e cima separados)
+      const isOnUpperFloorNow = stairsPurchased && playerMesh.position.y > BASE_FLOOR_Y + 3.0;
+      const allPedestalGroups = [
+        { list: pedestals, isUpperGroup: false },
+        { list: upperPedestals, isUpperGroup: true }
+      ];
+      for (const grp of allPedestalGroups) {
+        for (const p of grp.list) {
+          if (p.btnCooldown > 0) p.btnCooldown -= dt;
+          const baseBtnY = grp.isUpperGroup ? (getUpperFloorSurfaceY() + 0.07) : (BASE_FLOOR_Y + 0.07);
+          const pressedBtnY = grp.isUpperGroup ? (getUpperFloorSurfaceY() + 0.02) : (BASE_FLOOR_Y + 0.02);
+
+          if (p.unit) {
+            p.storedMoney += p.unit.data.income * dt;
+            if (p.storedMoney >= 1) {
+              p.btnMesh.material.color.setHex(0x22c55e);
+            } else {
+              p.btnMesh.material.color.setHex(0x475569);
+            }
+
+            updateLabelSprite(
+              p.moneySprite,
+              `R$${Math.floor(p.storedMoney).toLocaleString('pt-BR')}`,
+              p.storedMoney >= 1 ? '#4ade80' : '#64748b',
+              p.storedMoney >= 1 ? '#fde047' : '#cbd5e1'
+            );
+
+            const floorMatches = grp.isUpperGroup ? isOnUpperFloorNow : !isOnUpperFloorNow;
+            const dBtn = Math.hypot(playerMesh.position.x - p.btnX, playerMesh.position.z - p.btnZ);
+            if (floorMatches && dBtn < 1.25 && p.storedMoney >= 1 && p.btnCooldown <= 0) {
+              const collected = Math.floor(p.storedMoney);
+              p.storedMoney -= collected;
+              money += collected;
+              p.btnCooldown = 0.45;
+              p.btnMesh.position.y = pressedBtnY;
+              playTone(880, 0.1, 'sine', 0.08);
+              showToast(`+R$${collected.toLocaleString('pt-BR')} coletados de ${p.unit.data.name}!`, 1400);
+              updateHUD();
+              saveGameProgress();
+            } else {
+              p.btnMesh.position.y = baseBtnY;
+            }
+          } else {
+            p.btnMesh.material.color.setHex(0x475569);
+            p.btnMesh.position.y = baseBtnY;
+            updateLabelSprite(p.moneySprite, '');
+          }
+        }
+      }
+
+      // Move craques na esteira parados e com espaçamento uniforme
+      let minZ = Infinity;
+      for (let i = beltUnits.length - 1; i >= 0; i--) {
+        const u = beltUnits[i];
+        u.mesh.position.z += BELT_SPEED * dt;
+        if (u.mesh.position.z < minZ) minZ = u.mesh.position.z;
+        if (u.mesh.position.z > BELT_LENGTH / 2 - 2) {
+          scene.remove(u.mesh);
+          beltUnits.splice(i, 1);
+        }
+      }
+
+      const spawnZ = -BELT_LENGTH / 2 + 3;
+      if (minZ === Infinity || minZ >= spawnZ + UNIT_SPACING) {
+        spawnBeltUnit(spawnZ);
+      }
+
+      let inX = joyX;
+      let inZ = joyY;
+      if (keys['w'] || keys['arrowup']) inZ -= 1;
+      if (keys['s'] || keys['arrowdown']) inZ += 1;
+      if (keys['a'] || keys['arrowleft']) inX -= 1;
+      if (keys['d'] || keys['arrowright']) inX += 1;
+
+      const len = Math.hypot(inX, inZ);
+      const isMoving = !pendingSellPedestal && len > 0.05;
+      if (isMoving) {
+        inX /= Math.max(len, 1);
+        inZ /= Math.max(len, 1);
+        const speed = 15;
+        const sinY = Math.sin(camYaw);
+        const cosY = Math.cos(camYaw);
+        const moveX = inX * cosY + inZ * sinY;
+        const moveZ = -inX * sinY + inZ * cosY;
+
+        const prevX = playerMesh.position.x;
+        const prevZ = playerMesh.position.z;
+        const rawX = Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, prevX + moveX * speed * dt));
+        const rawZ = Math.max(-ARENA_LIMIT, Math.min(ARENA_LIMIT, prevZ + moveZ * speed * dt));
+        const resolved = resolveBaseWallCollisions(prevX, prevZ, rawX, rawZ);
+
+        playerMesh.position.x = resolved.x;
+        playerMesh.position.z = resolved.z;
+        playerMesh.rotation.y = Math.atan2(moveX, moveZ);
+        walkAnimPhase += dt * 12;
+      }
+      animateWalkLimbs(playerMesh, walkAnimPhase, isMoving);
+
+      const onStairsArea = (
+        stairsPurchased &&
+        Math.abs(playerMesh.position.x - LADDER_POS_X) <= 1.25 &&
+        Math.abs(playerMesh.position.z - LADDER_POS_Z) <= 1.25
+      );
+
+      // Só escala quando estiver andando para frente / se movendo na escada; se parar, desce por gravidade!
+      const isMovingForwardOnLadder = onStairsArea && isMoving && (inZ < -0.15 || joyY < -0.15 || len > 0.15);
+      const upperY = WALL_H + 0.2 + 0.225 + 0.20;
+
+      if (isMovingForwardOnLadder && playerMesh.position.y < upperY - 0.02) {
+        playerMesh.position.y = Math.min(upperY, playerMesh.position.y + 9.5 * dt);
+        playerVelY = 0;
+      } else {
+        const targetGroundY = getGroundHeight(playerMesh.position.x, playerMesh.position.z, playerMesh.position.y);
+        if (Math.abs(playerMesh.position.y - targetGroundY) <= 0.12) {
+          playerMesh.position.y = targetGroundY;
+          playerVelY = 0;
+        } else if (playerMesh.position.y > targetGroundY) {
+          playerVelY = Math.max(-26, playerVelY - 34 * dt);
+          playerMesh.position.y += playerVelY * dt;
+          if (playerMesh.position.y <= targetGroundY) {
+            playerMesh.position.y = targetGroundY;
+            playerVelY = 0;
+          }
+        } else {
+          playerMesh.position.y = targetGroundY;
+          playerVelY = 0;
+        }
+      }
+
+      camera.position.x = playerMesh.position.x + Math.sin(camYaw) * Math.cos(camPitch) * camDist;
+      camera.position.y = playerMesh.position.y + Math.sin(camPitch) * camDist + 2.5;
+      camera.position.z = playerMesh.position.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist;
+      camera.lookAt(playerMesh.position.x, playerMesh.position.y + 1.8, playerMesh.position.z);
+
+      updateRivalBots(dt);
+      updateHUD();
+      renderer.render(scene, camera);
+    }
+
+    function startGame(e) {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (gameStarted) return;
+      initAudio();
+      gameStarted = true;
+      const ss = document.getElementById('start-screen');
+      ss.style.display = 'none';
+      ss.style.pointerEvents = 'none';
+      ss.classList.remove('flex');
+      document.getElementById('hud').classList.remove('hidden');
+      document.getElementById('joystick-zone').classList.remove('hidden');
+      document.getElementById('action-buttons').classList.remove('hidden');
+      camDist = 6;
+      clearSavedBaseProgress();
+      updateHUD();
+      showToast('Estádio pronto! Pegue um craque na esteira com [E] ou PEGAR.');
+      saveGameProgress();
+    }
+
+    try {
+      initThree();
+      setupControls();
+      const playBtn = document.getElementById('play-btn');
+      playBtn.addEventListener('click', startGame);
+      playBtn.addEventListener('touchend', startGame, { passive: false });
+      playBtn.addEventListener('pointerdown', startGame);
+      clearSavedBaseProgress();
+      requestAnimationFrame(animate);
+    } catch (err) {
+      console.error(err);
+    }
+  </script>
+
+  <script>
+    /* ONLINE_MULTIPLAYER_HOOKS */
+    (function setupOnlineMultiplayerScaffold() {
+      const urlParams = new URLSearchParams(window.location.search);
+      const roomCode = (urlParams.get('sala') || 'ESTADIO-1').toUpperCase().slice(0, 20);
+      const gamePageUrl = 'https://higor244.itch.io/teste';
+      const wsUrl = window.ROUBE_CRAQUE_WS_URL || null; // Coloque aqui a URL wss:// do seu servidor WebSocket quando tiver um
+
+      const onlineState = {
+        enabled: !!wsUrl,
+        gameUrl: gamePageUrl,
+        room: roomCode,
+        playerId: 'p_' + Math.random().toString(36).slice(2, 8),
+        connected: false,
+        socket: null,
+        remotePlayers: new Map(),
+        lastSyncSent: 0
+      };
+
+      const hudTop = document.querySelector('#hud .fixed.left-3.top-3');
+      if (hudTop) {
+        const badge = document.createElement('div');
+        badge.id = 'online-status-badge';
+        badge.className = 'rounded-xl bg-slate-900/75 border border-white/10 px-3 py-1 text-[11px] font-bold text-slate-300 backdrop-blur-md';
+        badge.textContent = wsUrl
+          ? `Online: conectando (${roomCode})...`
+          : `Modo local/itch.io • Sala: ${roomCode}`;
+        hudTop.appendChild(badge);
+      }
+
+      function setBadge(text, ok) {
+        const badge = document.getElementById('online-status-badge');
+        if (!badge) return;
+        badge.textContent = text;
+        badge.className = ok
+          ? 'rounded-xl bg-emerald-950/85 border border-emerald-400/50 px-3 py-1 text-[11px] font-bold text-emerald-300 backdrop-blur-md'
+          : 'rounded-xl bg-slate-900/75 border border-white/10 px-3 py-1 text-[11px] font-bold text-slate-300 backdrop-blur-md';
+      }
+
+      function getOrCreateRemotePlayer(id) {
+        if (onlineState.remotePlayers.has(id)) return onlineState.remotePlayers.get(id);
+        if (typeof scene === 'undefined' || !scene || typeof createCharacterMesh !== 'function') return null;
+
+        const mesh = createCharacterMesh(0x3b82f6, false, 0x1e293b, null, 0xfacc15, '7');
+        mesh.scale.set(1.05, 1.05, 1.05);
+        if (typeof createLabelSprite === 'function') {
+          const tag = createLabelSprite('Jogador', '#60a5fa', '#ffffff', 2.8, 0.85);
+          tag.position.set(0, 3.5, 0);
+          mesh.add(tag);
+        }
+        scene.add(mesh);
+
+        const entry = { id, mesh, walkPhase: 0, lastX: null, lastZ: null };
+        onlineState.remotePlayers.set(id, entry);
+        return entry;
+      }
+
+      function removeRemotePlayer(id) {
+        const entry = onlineState.remotePlayers.get(id);
+        if (!entry) return;
+        if (typeof scene !== 'undefined' && scene && entry.mesh) {
+          scene.remove(entry.mesh);
+        }
+        onlineState.remotePlayers.delete(id);
+      }
+
+      function handleServerMessage(raw) {
+        let msg = null;
+        try {
+          msg = JSON.parse(raw);
+        } catch (e) {
+          return;
+        }
+        if (!msg || !msg.type) return;
+
+        if (msg.type === 'player_state' && msg.playerId && msg.playerId !== onlineState.playerId) {
+          const rp = getOrCreateRemotePlayer(msg.playerId);
+          if (rp && rp.mesh) {
+            const dx = (msg.x || 0) - rp.mesh.position.x;
+            const dz = (msg.z || 0) - rp.mesh.position.z;
+            const moved = Math.hypot(dx, dz) > 0.04;
+            rp.mesh.position.set(msg.x ?? rp.mesh.position.x, msg.y ?? rp.mesh.position.y, msg.z ?? rp.mesh.position.z);
+            if (typeof msg.rotY === 'number') rp.mesh.rotation.y = msg.rotY;
+            if (moved) rp.walkPhase += 0.25;
+            if (typeof animateWalkLimbs === 'function') {
+              animateWalkLimbs(rp.mesh, rp.walkPhase, moved);
+            }
+          }
+        } else if (msg.type === 'player_left' && msg.playerId) {
+          removeRemotePlayer(msg.playerId);
+        }
+      }
+
+      function connectWebSocket() {
+        if (!wsUrl || typeof WebSocket === 'undefined') return;
+        try {
+          const ws = new WebSocket(`${wsUrl}?room=${encodeURIComponent(roomCode)}&id=${encodeURIComponent(onlineState.playerId)}`);
+          onlineState.socket = ws;
+
+          ws.addEventListener('open', () => {
+            onlineState.connected = true;
+            setBadge(`Online conectado • Sala ${roomCode}`, true);
+            ws.send(JSON.stringify({
+              type: 'join',
+              room: roomCode,
+              playerId: onlineState.playerId
+            }));
+          });
+
+          ws.addEventListener('message', ev => handleServerMessage(ev.data));
+
+          ws.addEventListener('close', () => {
+            onlineState.connected = false;
+            setBadge(`Reconectando (${roomCode})...`, false);
+            setTimeout(connectWebSocket, 3000);
+          });
+
+          ws.addEventListener('error', () => {
+            onlineState.connected = false;
+          });
+        } catch (e) {
+          setBadge(`Modo local • Sala ${roomCode}`, false);
+        }
+      }
+
+      function syncLoop() {
+        const now = performance.now();
+        if (onlineState.connected && onlineState.socket && onlineState.socket.readyState === WebSocket.OPEN) {
+          if (typeof gameStarted !== 'undefined' && gameStarted && typeof playerMesh !== 'undefined' && playerMesh) {
+            if (now - onlineState.lastSyncSent >= 75) {
+              onlineState.lastSyncSent = now;
+              onlineState.socket.send(JSON.stringify({
+                type: 'player_state',
+                room: roomCode,
+                playerId: onlineState.playerId,
+                x: Number(playerMesh.position.x.toFixed(2)),
+                y: Number(playerMesh.position.y.toFixed(2)),
+                z: Number(playerMesh.position.z.toFixed(2)),
+                rotY: Number(playerMesh.rotation.y.toFixed(2)),
+                money: typeof money !== 'undefined' ? Math.floor(money) : 0,
+                income: typeof totalIncome !== 'undefined' ? Math.floor(totalIncome) : 0,
+                carrying: typeof carriedUnit !== 'undefined' && carriedUnit ? carriedUnit.data.id : null
+              }));
+            }
+          }
+        }
+        requestAnimationFrame(syncLoop);
+      }
+
+      connectWebSocket();
+      requestAnimationFrame(syncLoop);
+      window.RoubeCraqueOnline = onlineState;
+    })();
+  </script>
+
+</body>
+</html>
